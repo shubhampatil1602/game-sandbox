@@ -13,7 +13,7 @@ import { auth } from "@clerk/nextjs/server"
 export default async function Page() {
   await auth.protect({ unauthenticatedUrl: "/sign-in" })
   return (
-    <main className="flex min-h-svh flex-col items-center pb-8">
+    <div className="flex min-h-svh flex-col items-center pb-8">
       <Empty className="flex-1">
         <EmptyHeader>
           <EmptyMedia>
@@ -30,6 +30,6 @@ export default async function Page() {
       </Empty>
       <UserButton />
       <OrganizationSwitcher />
-    </main>
+    </div>
   )
 }
