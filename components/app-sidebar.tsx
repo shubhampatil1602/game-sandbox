@@ -1,7 +1,7 @@
 "use client"
 
 import { OrganizationSwitcher, UserButton } from "@clerk/nextjs"
-import { CoinsIcon, SquarePenIcon } from "lucide-react"
+import { CoinsIcon, MessageSquareIcon, SquarePenIcon } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -25,9 +25,12 @@ export function AppSidebar() {
   const pathname = usePathname()
 
   return (
-    <Sidebar>
+    <Sidebar collapsible="icon">
       <SidebarHeader className="flex-row items-center justify-between">
-        <Link href="/" className="flex items-center gap-2 px-2">
+        <Link
+          href="/"
+          className="flex items-center gap-2 px-2 group-data-[collapsible=icon]:hidden"
+        >
           <Image
             src="/logo.svg"
             alt=""
@@ -46,6 +49,7 @@ export function AppSidebar() {
             <SidebarMenuItem>
               <SidebarMenuButton
                 render={<Link href="/" />}
+                tooltip="New game"
                 isActive={pathname === "/"}
               >
                 <SquarePenIcon />
@@ -57,7 +61,15 @@ export function AppSidebar() {
 
         <SidebarGroup>
           <SidebarGroupLabel>Recents</SidebarGroupLabel>
-          <Empty className="border p-3">
+          <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+            <SidebarMenuItem>
+              <SidebarMenuButton tooltip="Recents">
+                <MessageSquareIcon />
+                <span>Recents</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+          <Empty className="border p-3 group-data-[collapsible=icon]:hidden">
             <EmptyDescription className="text-xs">
               Your games will live here.
             </EmptyDescription>
@@ -68,17 +80,17 @@ export function AppSidebar() {
       <SidebarFooter>
         <SidebarMenu className="space-y-3">
           <SidebarMenuItem>
-            <SidebarMenuButton>
+            <SidebarMenuButton tooltip="Credits">
               <CoinsIcon />
               <span>Credits</span>
             </SidebarMenuButton>
             <SidebarMenuBadge>$1.00</SidebarMenuBadge>
           </SidebarMenuItem>
-          <SidebarMenuItem className="flex items-center justify-between gap-2 px-2">
+          <SidebarMenuItem className="flex items-center justify-between gap-3 px-2">
             <OrganizationSwitcher
               appearance={{
                 elements: {
-                  rootBox: "min-w-0",
+                  rootBox: "min-w-0 group-data-[collapsible=icon]:hidden!",
                   organizationSwitcherTrigger: "max-w-full",
                   organizationPreview: "min-w-0",
                   organizationPreviewTextContainer: "min-w-0",

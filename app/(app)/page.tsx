@@ -1,4 +1,3 @@
-import { OrganizationSwitcher, UserButton } from "@clerk/nextjs"
 import Image from "next/image"
 
 import {
@@ -28,8 +27,6 @@ export default async function Page() {
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
-      <UserButton />
-      <OrganizationSwitcher />
     </div>
   )
 }
