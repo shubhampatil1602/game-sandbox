@@ -7,6 +7,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 import { Empty, EmptyDescription } from "@/components/ui/empty"
+import type { GameListItem } from "@/lib/games/queries"
 import {
   Sidebar,
   SidebarContent,
@@ -21,7 +22,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 
-export function AppSidebar() {
+export function AppSidebar({ games }: { games: GameListItem[] }) {
   const pathname = usePathname()
 
   return (
@@ -69,11 +70,23 @@ export function AppSidebar() {
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
-          <Empty className="border p-3 group-data-[collapsible=icon]:hidden">
-            <EmptyDescription className="text-xs">
-              Your games will live here.
-            </EmptyDescription>
-          </Empty>
+          {games.length > 0 ? (
+            <SidebarMenu className="group-data-[collapsible=icon]:hidden">
+              {games.map((game) => (
+                <SidebarMenuItem key={game.id}>
+                  <SidebarMenuButton>
+                    <span>{game.title}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          ) : (
+            <Empty className="border p-3 group-data-[collapsible=icon]:hidden">
+              <EmptyDescription className="text-xs">
+                Your games will live here.
+              </EmptyDescription>
+            </Empty>
+          )}
         </SidebarGroup>
       </SidebarContent>
 
