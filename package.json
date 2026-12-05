@@ -17,6 +17,7 @@
     "@ai-sdk/anthropic": "^4.0.113",
     "@ai-sdk/google": "^4.0.130",
     "@ai-sdk/openai": "^4.0.127",
+    "@ai-sdk/react": "^4.0.195",
     "@base-ui/react": "^1.9.0",
     "@clerk/nextjs": "^7.10.10",
     "@clerk/ui": "^1.46.0",

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -15,9 +16,8 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
+import { defaultModel, isModelId, models, type ModelId } from "@/lib/models"
 import { cn } from "@/lib/utils"
-
-const models = ["Kimi K3", "Claude Opus 5.5", "GPT-5"]
 
 type ChatComposerProps = {
   value: string
@@ -27,6 +27,9 @@ type ChatComposerProps = {
   error?: string
   placeholder?: string
   textareaRef?: React.Ref<HTMLTextAreaElement>
+  model?: ModelId
+  onModelChange?: (model: ModelId) => void
+  availableModels?: readonly ModelId[]
 }
 
 export function ChatComposer({
@@ -37,6 +40,9 @@ export function ChatComposer({
   error,
   placeholder = "Describe the game you want to build...",
   textareaRef,
+  model = defaultModel,
+  onModelChange,
+  availableModels,
 }: ChatComposerProps) {
   const canSubmit = !disabled && value.trim().length > 0
 
@@ -76,13 +82,36 @@ export function ChatComposer({
           <DropdownMenu>
             <DropdownMenuTrigger render={<InputGroupButton variant="ghost" />}>
               <GripIcon />
-              Kimi K3
+              {models.find(({ id }) => id === model)?.label}
               <ChevronDownIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent className="w-auto">
-              {models.map((model) => (
-                <DropdownMenuItem key={model}>{model}</DropdownMenuItem>
-              ))}
+              <DropdownMenuRadioGroup
+                value={model}
+                onValueChange={(value: string) => {
+                  if (isModelId(value)) onModelChange?.(value)
+                }}
+              >
+                {models.map(({ id, label }) => {
+                  const unavailable =
+                    availableModels !== undefined &&
+                    !availableModels.includes(id)
+                  return (
+                    <DropdownMenuRadioItem
+                      key={id}
+                      value={id}
+                      disabled={unavailable}
+                    >
+                      {label}
+                      {unavailable && (
+                        <span className="text-muted-foreground">
+                          No API key
+                        </span>
+                      )}
+                    </DropdownMenuRadioItem>
+                  )
+                })}
+              </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
           <InputGroupButton

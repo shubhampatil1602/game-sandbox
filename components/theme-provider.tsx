@@ -13,6 +13,14 @@ function ThemeProvider({
       defaultTheme="system"
       enableSystem
       disableTransitionOnChange
+      // next-themes renders an inline <script> to set the theme before paint.
+      // The server-rendered copy runs as usual; on the client, React warns
+      // about script tags, so mark that copy as inert data instead.
+      scriptProps={
+        typeof window === "undefined"
+          ? undefined
+          : { type: "application/json" }
+      }
       {...props}
     >
       <ThemeHotkey />
