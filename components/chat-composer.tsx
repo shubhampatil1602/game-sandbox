@@ -1,6 +1,5 @@
 "use client"
 
-import { useActionState, useRef } from "react"
 import { ArrowUpIcon, ChevronDownIcon, GripIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -16,28 +15,52 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
-import { createGame, type CreateGameState } from "@/lib/games/actions"
-
-const PROMPT_ID = "chat-composer-prompt"
+import { cn } from "@/lib/utils"
 
 const models = ["Kimi K3", "Claude Opus 5.5", "GPT-5"]
 
-export function ChatComposer() {
-  const formRef = useRef<HTMLFormElement>(null)
-  const [state, formAction, isPending] = useActionState<
-    CreateGameState,
-    FormData
-  >(createGame, {})
+type ChatComposerProps = {
+  value: string
+  onValueChange: (value: string) => void
+  onSubmit: (value: string) => void
+  disabled?: boolean
+  error?: string
+  placeholder?: string
+  textareaRef?: React.Ref<HTMLTextAreaElement>
+}
+
+export function ChatComposer({
+  value,
+  onValueChange,
+  onSubmit,
+  disabled,
+  error,
+  placeholder = "Describe the game you want to build...",
+  textareaRef,
+}: ChatComposerProps) {
+  const canSubmit = !disabled && value.trim().length > 0
+
+  function submit() {
+    if (!canSubmit) return
+    onSubmit(value.trim())
+  }
 
   return (
-    <form ref={formRef} action={formAction} className="w-full">
+    <form
+      className="w-full"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
+    >
       <InputGroup>
         <InputGroupTextarea
-          id={PROMPT_ID}
+          ref={textareaRef}
           name="prompt"
-          required
-          disabled={isPending}
-          placeholder="Describe the game you want to build..."
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
+          disabled={disabled}
+          placeholder={placeholder}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&
@@ -45,7 +68,7 @@ export function ChatComposer() {
               !event.nativeEvent.isComposing
             ) {
               event.preventDefault()
-              formRef.current?.requestSubmit()
+              submit()
             }
           }}
         />
@@ -68,15 +91,15 @@ export function ChatComposer() {
             size="icon-sm"
             className="ml-auto rounded-full"
             aria-label="Send"
-            disabled={isPending}
+            disabled={!canSubmit}
           >
             <ArrowUpIcon />
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-      {state.error && (
+      {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
-          {state.error}
+          {error}
         </p>
       )}
     </form>
@@ -84,19 +107,17 @@ export function ChatComposer() {
 }
 
 export function ChatSuggestion({
-  prompt,
+  className,
   ...props
-}: React.ComponentProps<typeof Button> & { prompt: string }) {
+}: React.ComponentProps<typeof Button>) {
   return (
     <Button
+      type="button"
       variant="outline"
-      className="rounded-full font-normal text-muted-foreground"
-      onClick={() => {
-        const textarea = document.getElementById(PROMPT_ID)
-        if (!(textarea instanceof HTMLTextAreaElement)) return
-        textarea.value = prompt
-        textarea.focus()
-      }}
+      className={cn(
+        "rounded-full font-normal text-muted-foreground",
+        className
+      )}
       {...props}
     />
   )

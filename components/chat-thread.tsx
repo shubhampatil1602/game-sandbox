@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import Image from "next/image"
 
 import { ChatComposer } from "@/components/chat-composer"
@@ -68,7 +69,13 @@ const mockMessages: ChatMessage[] = [
   },
 ]
 
+function sendMessage(value: string) {
+  console.log("sendMessage", value)
+}
+
 export function ChatThread() {
+  const [value, setValue] = useState("")
+
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <div className="flex h-svh flex-col">
@@ -108,7 +115,15 @@ export function ChatThread() {
           <MessageScrollerButton />
         </MessageScroller>
         <div className="mx-auto w-full max-w-2xl px-4 pb-8">
-          <ChatComposer />
+          <ChatComposer
+            value={value}
+            onValueChange={setValue}
+            onSubmit={(message) => {
+              sendMessage(message)
+              setValue("")
+            }}
+            placeholder="Ask for a change..."
+          />
         </div>
       </div>
     </MessageScrollerProvider>

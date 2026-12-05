@@ -10,14 +10,11 @@ const MAX_TITLE_LENGTH = 80
 
 export type CreateGameState = { error?: string }
 
-export async function createGame(
-  _prev: CreateGameState,
-  formData: FormData
-): Promise<CreateGameState> {
+export async function createGame(input: string): Promise<CreateGameState> {
   const { orgId } = await auth.protect()
   if (!orgId) return { error: "Select an organization first." }
 
-  const prompt = String(formData.get("prompt") ?? "").trim()
+  const prompt = input.trim()
   if (!prompt) return { error: "Describe the game you want to build." }
 
   const title =

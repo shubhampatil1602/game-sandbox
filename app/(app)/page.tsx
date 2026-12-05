@@ -1,6 +1,5 @@
 import Image from "next/image"
 
-import { ChatComposer, ChatSuggestion } from "@/components/chat-composer"
 import {
   Empty,
   EmptyContent,
@@ -9,7 +8,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { suggestions } from "@/lib/games/suggestions"
+import { NewGameComposer } from "@/components/new-game-composer"
 import { auth } from "@clerk/nextjs/server"
 
 export default async function Page() {
@@ -30,15 +29,7 @@ export default async function Page() {
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent className="max-w-2xl gap-6">
-          <ChatComposer />
-          <div className="flex flex-wrap justify-center gap-2">
-            {suggestions.map(({ label, icon: Icon }) => (
-              <ChatSuggestion key={label} prompt={label}>
-                <Icon data-icon="inline-start" />
-                {label}
-              </ChatSuggestion>
-            ))}
-          </div>
+          <NewGameComposer />
         </EmptyContent>
       </Empty>
     </div>
