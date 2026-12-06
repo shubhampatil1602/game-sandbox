@@ -9,6 +9,9 @@ export const GAME_DIR = "/home/daytona/game"
 export const GAME_INDEX_PATH = `${GAME_DIR}/index.html`
 export const GAME_SERVER_PORT = 3000
 const GAME_SERVER_TAG = "game-server"
+// Without a lifetime, Daytona deletes an ephemeral sandbox after 300 seconds,
+// taking the game's files with it. A day is the platform's maximum.
+const SANDBOX_LIFETIME_SECONDS = 24 * 60 * 60
 
 // Asks the server from inside the sandbox, so a live process that stopped
 // answering counts as down.
@@ -22,10 +25,11 @@ async function isGameServerHealthy(sandbox: Sandbox) {
 
 // Serves the game directory (index.html at /) on GAME_SERVER_PORT. A server
 // that already answers is reused; otherwise any stale one is killed and a new
-// one is started and waited for. Callers mint whatever preview link they need
-// from the returned sandbox.
-export async function startGameServer(sandboxId: string) {
-  const sandbox = await daytona.v2.get(sandboxId)
+// one is started and waited for. Goes through getGameSandbox, so a sandbox
+// that was deleted is replaced rather than failing. Callers mint whatever
+// preview link they need from the returned sandbox.
+export async function startGameServer(gameId: string) {
+  const { sandbox } = await getGameSandbox(gameId)
   if (await isGameServerHealthy(sandbox)) return { sandbox }
 
   await sandbox.process.killAll({ tag: GAME_SERVER_TAG })
@@ -71,7 +75,13 @@ class SandboxRaceLostError extends Error {}
 // can't both attach one. A sandbox that fails to start, seed or attach is
 // deleted so it doesn't linger unreferenced.
 async function createGameSandbox(gameId: string, replacing: string | null) {
-  const sandbox = await daytona.v2.create({ name: `game-${gameId}` })
+  const sandbox = await daytona.v2.create({
+    name: `game-${gameId}`,
+    lifecyclePolicy: {
+      timeoutSeconds: SANDBOX_LIFETIME_SECONDS,
+      onTimeout: "delete",
+    },
+  })
   try {
     // create() returns without throwing when the sandbox hasn't started yet.
     if (sandbox.state !== "started") {

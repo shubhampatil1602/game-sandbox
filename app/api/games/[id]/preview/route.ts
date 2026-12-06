@@ -17,7 +17,7 @@ export async function GET(
   }
 
   try {
-    const { sandbox } = await startGameServer(game.sandboxId)
+    const { sandbox } = await startGameServer(game.id)
     const link = await sandbox.ports.signedPreviewLink(GAME_SERVER_PORT, {
       expiresInSeconds: PREVIEW_LINK_TTL_SECONDS,
     })

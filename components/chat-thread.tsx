@@ -5,7 +5,7 @@ import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat"
 import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react"
-import { APICallError, type UIMessage } from "ai"
+import { APICallError, isToolUIPart, type UIMessage } from "ai"
 import { Streamdown } from "streamdown"
 
 import { ChatComposer } from "@/components/chat-composer"
@@ -33,9 +33,13 @@ function hasText(message: UIMessage) {
   return message.parts.some((part) => part.type === "text" && part.text)
 }
 
-// Reasoning parts arrive while a reasoning model thinks, before any text.
+// Reasoning parts arrive while a reasoning model thinks, and tool parts while
+// it works on the game's files, both before any text.
 function hasOutput(message: UIMessage) {
-  return hasText(message) || message.parts.some((p) => p.type === "reasoning")
+  return (
+    hasText(message) ||
+    message.parts.some((p) => p.type === "reasoning" || isToolUIPart(p))
+  )
 }
 
 const GENERIC_ERROR = "Something went wrong. Please try again."

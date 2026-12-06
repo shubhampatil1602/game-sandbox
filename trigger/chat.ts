@@ -1,17 +1,20 @@
 import { idempotencyKeys } from "@trigger.dev/sdk"
 import { chat, upsertIncomingMessage } from "@trigger.dev/sdk/ai"
-import { APICallError, createIdGenerator, RetryError } from "ai"
+import { APICallError, createIdGenerator, isStepCount, RetryError } from "ai"
 import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
 import { gameInstructions } from "@/lib/games/instructions"
+import { createGameTools, GameToolError } from "@/lib/games/tools"
 import { defaultModel, isModelId, type ModelId } from "@/lib/models"
 import { getModel, isModelAvailable } from "@/lib/models.server"
 import { createGameSandboxTask } from "@/trigger/sandbox"
 
 // Shown in the chat, so keep provider details out of it.
 function toErrorText(error: unknown) {
+  // Written for the model and the user, with no internals in it.
+  if (error instanceof GameToolError) return error.message
   if (RetryError.isInstance(error)) error = error.lastError
   if (APICallError.isInstance(error)) {
     if (error.statusCode === 429) {
@@ -42,6 +45,9 @@ export const gameChat = chat.agent({
   // Read by the run's streamText, so every turn gets it.
   system: gameInstructions.join("\n\n"),
   clientDataSchema: parseClientData,
+  // The game's file tools, bound to its sandbox. Declared here so the run
+  // gets them back and history conversion sees them on later turns.
+  tools: ({ chatId }) => createGameTools(chatId),
   uiMessageStreamOptions: {
     onError: toErrorText,
     // Server-side ids stay stable once the reply is stored.
@@ -111,7 +117,7 @@ export const gameChat = chat.agent({
       .where(eq(games.id, chatId))
   },
 
-  run: async ({ messages, clientData, signal, streamText }) => {
+  run: async ({ messages, clientData, tools, signal, streamText }) => {
     const model = clientData?.model ?? defaultModel
     // Provider keys live in the Trigger.dev environment, not the Next server.
     if (!isModelAvailable(model)) {
@@ -121,6 +127,10 @@ export const gameChat = chat.agent({
     return streamText({
       model: getModel(model),
       messages,
+      tools,
+      // Room to list, read and write several files in one turn; the default
+      // stops after the first tool call.
+      stopWhen: isStepCount(40),
       // Stop calling the provider when the user stops the reply.
       abortSignal: signal,
       // OpenAI reasoning models think silently before any text; summaries
