@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat"
@@ -141,19 +141,23 @@ export function ChatThread({
   const isWaiting =
     isBusy && !(lastMessage?.role === "assistant" && hasText(lastMessage))
 
+  // useChat's stop() doesn't reach the agent after a resume, so stop the reply
+  // there too. The agent keeps its run alive for the next message.
+  const stopReply = useCallback(() => {
+    stop()
+    void transport.stopGeneration(gameId)
+  }, [stop, transport, gameId])
+
   useEffect(() => {
     if (!isWaiting) return
     const timer = setTimeout(() => {
-      stop()
-      // useChat's stop() doesn't reach the agent after a resume, so stop the
-      // reply there too.
-      void transport.stopGeneration(gameId)
+      stopReply()
       setTimeoutError(
         `The model didn't respond in ${FIRST_TEXT_TIMEOUT_MS / 1000} seconds. It may be busy, so try another model.`
       )
     }, FIRST_TEXT_TIMEOUT_MS)
     return () => clearTimeout(timer)
-  }, [isWaiting, stop, transport, gameId])
+  }, [isWaiting, stopReply])
 
   // A reply shares one row with the "Thinking…" placeholder before it, keyed by
   // the user message it answers. Swapping one row for another makes the
@@ -234,7 +238,8 @@ export function ChatThread({
               sendMessage({ text })
               setValue("")
             }}
-            disabled={isBusy}
+            isGenerating={isBusy}
+            onStop={stopReply}
             error={timeoutError ?? (error ? errorText(error) : undefined)}
             placeholder="Ask for a change..."
             model={model}

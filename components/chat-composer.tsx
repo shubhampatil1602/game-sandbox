@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowUpIcon, ChevronDownIcon, GripIcon } from "lucide-react"
+import { ArrowUpIcon, ChevronDownIcon, GripIcon, SquareIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -24,6 +24,9 @@ type ChatComposerProps = {
   onValueChange: (value: string) => void
   onSubmit: (value: string) => void
   disabled?: boolean
+  // While a reply is generating, the send button becomes a stop button.
+  isGenerating?: boolean
+  onStop?: () => void
   error?: string
   placeholder?: string
   textareaRef?: React.Ref<HTMLTextAreaElement>
@@ -37,6 +40,8 @@ export function ChatComposer({
   onValueChange,
   onSubmit,
   disabled,
+  isGenerating = false,
+  onStop,
   error,
   placeholder = "Describe the game you want to build...",
   textareaRef,
@@ -44,7 +49,7 @@ export function ChatComposer({
   onModelChange,
   availableModels,
 }: ChatComposerProps) {
-  const canSubmit = !disabled && value.trim().length > 0
+  const canSubmit = !disabled && !isGenerating && value.trim().length > 0
 
   function submit() {
     if (!canSubmit) return
@@ -114,16 +119,29 @@ export function ChatComposer({
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <InputGroupButton
-            type="submit"
-            variant="default"
-            size="icon-sm"
-            className="ml-auto rounded-full"
-            aria-label="Send"
-            disabled={!canSubmit}
-          >
-            <ArrowUpIcon />
-          </InputGroupButton>
+          {isGenerating && onStop ? (
+            <InputGroupButton
+              type="button"
+              variant="default"
+              size="icon-sm"
+              className="ml-auto rounded-full"
+              aria-label="Stop"
+              onClick={onStop}
+            >
+              <SquareIcon className="fill-current" />
+            </InputGroupButton>
+          ) : (
+            <InputGroupButton
+              type="submit"
+              variant="default"
+              size="icon-sm"
+              className="ml-auto rounded-full"
+              aria-label="Send"
+              disabled={!canSubmit}
+            >
+              <ArrowUpIcon />
+            </InputGroupButton>
+          )}
         </InputGroupAddon>
       </InputGroup>
       {error && (
