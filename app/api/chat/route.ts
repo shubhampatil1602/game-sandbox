@@ -36,11 +36,18 @@ export async function POST(req: Request) {
   if (!userId) return new Response("Unauthorized", { status: 401 })
 
   // The client sends only its new message; the thread is loaded from the game.
+  // A regenerate sends no message and replies to the stored thread instead.
   const {
     id,
     message,
+    trigger = "submit-message",
     model = defaultModel,
-  }: { id: string; message: UIMessage; model?: string } = await req.json()
+  }: {
+    id: string
+    message?: UIMessage
+    trigger?: "submit-message" | "regenerate-message"
+    model?: string
+  } = await req.json()
 
   if (!isModelId(model)) {
     return new Response(`Unknown model: ${model}`, { status: 400 })
@@ -51,15 +58,26 @@ export async function POST(req: Request) {
 
   const game = await getGame(id)
   if (!game) return new Response("Game not found", { status: 404 })
-  if (message?.role !== "user") {
-    return new Response("Invalid message", { status: 400 })
+  let thread: UIMessage[]
+  if (trigger === "regenerate-message") {
+    // Drop the reply being replaced, if any, and answer the user's message.
+    thread =
+      game.messages.at(-1)?.role === "assistant"
+        ? game.messages.slice(0, -1)
+        : game.messages
+    if (thread.at(-1)?.role !== "user") {
+      return new Response("Nothing to reply to", { status: 400 })
+    }
+  } else {
+    if (message?.role !== "user") {
+      return new Response("Invalid message", { status: 400 })
+    }
+    thread = [...game.messages, message]
   }
 
   let messages: UIMessage[]
   try {
-    messages = await validateUIMessages({
-      messages: [...game.messages, message],
-    })
+    messages = await validateUIMessages({ messages: thread })
   } catch (error) {
     if (TypeValidationError.isInstance(error)) {
       return new Response("Invalid message", { status: 400 })

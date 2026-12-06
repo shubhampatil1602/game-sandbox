@@ -5,11 +5,21 @@ import { useRef, useState, useTransition } from "react"
 import { ChatComposer, ChatSuggestion } from "@/components/chat-composer"
 import { createGame } from "@/lib/games/actions"
 import { suggestions } from "@/lib/games/suggestions"
+import { defaultModel, type ModelId } from "@/lib/models"
 
-export function NewGameComposer() {
+export function NewGameComposer({
+  availableModels,
+}: {
+  availableModels: readonly ModelId[]
+}) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [value, setValue] = useState("")
   const [error, setError] = useState<string>()
+  const [model, setModel] = useState<ModelId>(
+    availableModels.includes(defaultModel)
+      ? defaultModel
+      : (availableModels[0] ?? defaultModel)
+  )
   const [isPending, startTransition] = useTransition()
 
   return (
@@ -20,11 +30,14 @@ export function NewGameComposer() {
         onValueChange={setValue}
         disabled={isPending}
         error={error}
+        model={model}
+        onModelChange={setModel}
+        availableModels={availableModels}
         onSubmit={(prompt) => {
           startTransition(async () => {
-            const result = await createGame(prompt)
+            // On success the action redirects to the new game.
+            const result = await createGame(prompt, model)
             setError(result.error)
-            if (!result.error) setValue("")
           })
         }}
       />

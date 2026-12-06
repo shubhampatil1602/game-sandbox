@@ -1,12 +1,13 @@
 "use server"
 
 import { auth } from "@clerk/nextjs/server"
-import { generateText } from "ai"
+import { generateId, generateText, type UIMessage } from "ai"
 import { refresh } from "next/cache"
+import { redirect } from "next/navigation"
 
 import { db } from "@/db"
 import { games } from "@/db/schema"
-import type { ModelId } from "@/lib/models"
+import { isModelId, type ModelId } from "@/lib/models"
 import { getModel, isModelAvailable } from "@/lib/models.server"
 
 const MAX_TITLE_LENGTH = 80
@@ -42,18 +43,37 @@ async function generateTitle(prompt: string) {
   }
 }
 
-export async function createGame(input: string): Promise<CreateGameState> {
+export async function createGame(
+  input: string,
+  model: ModelId
+): Promise<CreateGameState> {
   const { orgId } = await auth.protect()
   if (!orgId) return { error: "Select an organization first." }
 
   const prompt = input.trim()
   if (!prompt) return { error: "Describe the game you want to build." }
 
+  if (!isModelId(model) || !isModelAvailable(model)) {
+    return { error: "Pick another model." }
+  }
+
   const title = await generateTitle(prompt)
 
-  await db.insert(games).values({ orgId, title })
+  // The prompt is the thread's first message. The game page sees it has no
+  // reply yet and asks for one.
+  const firstMessage: UIMessage = {
+    id: generateId(),
+    role: "user",
+    parts: [{ type: "text", text: prompt }],
+  }
+
+  const [game] = await db
+    .insert(games)
+    .values({ orgId, title, messages: [firstMessage] })
+    .returning({ id: games.id })
 
   // Re-render the (app) layout so the sidebar picks up the new game.
   refresh()
-  return {}
+  // The game page answers the prompt with the model picked here.
+  redirect(`/games/${game.id}?model=${encodeURIComponent(model)}`)
 }

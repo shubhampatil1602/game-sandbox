@@ -24,10 +24,14 @@ import { defaultModel, type ModelId } from "@/lib/models"
 // Once text is streaming there is no limit, so long replies still finish.
 const FIRST_TEXT_TIMEOUT_MS = 30_000
 
-// The server keeps the thread, so send only the new message.
+// The server keeps the thread, so send only the new message. A regenerate
+// replies to the thread as stored, so it sends no message.
 const transport = new DefaultChatTransport({
-  prepareSendMessagesRequest: ({ id, messages, body }) => ({
-    body: { ...body, id, message: messages.at(-1) },
+  prepareSendMessagesRequest: ({ id, messages, body, trigger }) => ({
+    body:
+      trigger === "regenerate-message"
+        ? { ...body, id, trigger }
+        : { ...body, id, trigger, message: messages.at(-1) },
   }),
 })
 
@@ -88,23 +92,39 @@ export function ChatThread({
   gameId,
   initialMessages,
   availableModels,
+  initialModel,
 }: {
   gameId: string
   initialMessages: UIMessage[]
   availableModels: readonly ModelId[]
+  initialModel?: ModelId
 }) {
   const [value, setValue] = useState("")
   const [model, setModel] = useState<ModelId>(
-    availableModels.includes(defaultModel)
-      ? defaultModel
-      : (availableModels[0] ?? defaultModel)
+    initialModel && availableModels.includes(initialModel)
+      ? initialModel
+      : availableModels.includes(defaultModel)
+        ? defaultModel
+        : (availableModels[0] ?? defaultModel)
   )
   const [timeoutError, setTimeoutError] = useState<string>()
-  const { messages, sendMessage, status, error, stop } = useChat({
+  const { messages, sendMessage, regenerate, status, error, stop } = useChat({
     id: gameId,
     messages: initialMessages,
     transport,
   })
+
+  // A new game opens with the user's prompt and no reply yet, so ask for one.
+  // Deferred so Strict Mode's mount-unmount-mount in development sends it once:
+  // the first mount's request would be cancelled by useChat stopping the chat
+  // on unmount, so the cleanup cancels it before it starts.
+  useEffect(() => {
+    if (initialMessages.at(-1)?.role !== "user") return
+    const timer = setTimeout(() => regenerate({ body: { model } }))
+    return () => clearTimeout(timer)
+    // Only on mount: later replies are sent from the composer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Busy until the assistant's reply has some text in it.
   const lastMessage = messages.at(-1)

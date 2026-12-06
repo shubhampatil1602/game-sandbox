@@ -9,6 +9,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { NewGameComposer } from "@/components/new-game-composer"
+import { getAvailableModelIds } from "@/lib/models.server"
 import { auth } from "@clerk/nextjs/server"
 
 export default async function Page() {
@@ -29,7 +30,7 @@ export default async function Page() {
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent className="max-w-2xl gap-6">
-          <NewGameComposer />
+          <NewGameComposer availableModels={getAvailableModelIds()} />
         </EmptyContent>
       </Empty>
     </div>
