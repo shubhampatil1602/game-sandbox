@@ -27,6 +27,8 @@ export const games = pgTable(
     // The chat stream's resume cursor, written with `messages` in one update so
     // a reload never replays a reply that is already stored.
     lastEventId: text("last_event_id"),
+    // The game's Daytona sandbox, created when its chat starts.
+    sandboxId: text("sandbox_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .default(sql`now()`),

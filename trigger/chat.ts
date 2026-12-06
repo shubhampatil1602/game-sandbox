@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
+import { createGameSandbox } from "@/lib/daytona/utils"
 import { defaultModel, isModelId, type ModelId } from "@/lib/models"
 import { getModel, isModelAvailable } from "@/lib/models.server"
 
@@ -40,6 +41,11 @@ export const gameChat = chat.agent({
     onError: toErrorText,
     // Server-side ids stay stable once the reply is stored.
     generateMessageId: createIdGenerator({ prefix: "msg", size: 16 }),
+  },
+
+  // Fires once per chat, on its first message, so each game gets one sandbox.
+  onChatStart: async ({ chatId }) => {
+    await createGameSandbox(chatId)
   },
 
   // The game row is the source of truth for the thread: createGame stores the
