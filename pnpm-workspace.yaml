@@ -6,3 +6,4 @@ allowBuilds:
   msw: false
   core-js: false
   esbuild: true
+  '@depot/cli': true

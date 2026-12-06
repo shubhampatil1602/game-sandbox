@@ -14,3 +14,9 @@ This project is in active development; there is no need for backward compatibili
 
 - Do NOT use `drizzle-kit migrate` or `drizzle-kit generate`, and do not create or commit migration files (e.g. a `drizzle/` folder).
 - Edit `db/schema.ts`, then sync it to the database with `pnpm db:push`.
+
+<!-- TRIGGER.DEV SKILLS START -->
+## Trigger.dev agent skills
+
+This project has Trigger.dev agent skills installed in `.agents/skills/`. Before writing or changing Trigger.dev code (background tasks, scheduled tasks, realtime, or chat.agent AI agents), load the most relevant skill: `trigger-authoring-chat-agent`, `trigger-authoring-tasks`, `trigger-chat-agent-advanced`, `trigger-cost-savings`, `trigger-getting-started`, `trigger-realtime-and-frontend`.
+<!-- TRIGGER.DEV SKILLS END -->
