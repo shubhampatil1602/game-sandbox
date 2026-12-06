@@ -7,3 +7,4 @@ allowBuilds:
   core-js: false
   esbuild: true
   '@depot/cli': true
+  protobufjs: true
