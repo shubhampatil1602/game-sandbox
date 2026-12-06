@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
+import { gameInstructions } from "@/lib/games/instructions"
 import { defaultModel, isModelId, type ModelId } from "@/lib/models"
 import { getModel, isModelAvailable } from "@/lib/models.server"
 import { createGameSandboxTask } from "@/trigger/sandbox"
@@ -38,6 +39,8 @@ function parseClientData(value: unknown): { model: ModelId } {
 // check the game belongs to the caller's org, so the id can be trusted here.
 export const gameChat = chat.agent({
   id: "game-chat",
+  // Read by the run's streamText, so every turn gets it.
+  system: gameInstructions.join("\n\n"),
   clientDataSchema: parseClientData,
   uiMessageStreamOptions: {
     onError: toErrorText,
