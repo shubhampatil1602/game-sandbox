@@ -12,5 +12,12 @@ export default async function Page(props: PageProps<"/games/[id]">) {
   const game = await getGame(id)
   if (!game) notFound()
 
-  return <ChatThread availableModels={getAvailableModelIds()} />
+  return (
+    <ChatThread
+      key={game.id}
+      gameId={game.id}
+      initialMessages={game.messages}
+      availableModels={getAvailableModelIds()}
+    />
+  )
 }

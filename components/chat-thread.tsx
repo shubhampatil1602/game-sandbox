@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
-import { APICallError, type UIMessage } from "ai"
+import { APICallError, DefaultChatTransport, type UIMessage } from "ai"
+import { Streamdown } from "streamdown"
 
 import { ChatComposer } from "@/components/chat-composer"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -22,6 +23,13 @@ import { defaultModel, type ModelId } from "@/lib/models"
 // How long to wait for the first words of a reply before giving up.
 // Once text is streaming there is no limit, so long replies still finish.
 const FIRST_TEXT_TIMEOUT_MS = 30_000
+
+// The server keeps the thread, so send only the new message.
+const transport = new DefaultChatTransport({
+  prepareSendMessagesRequest: ({ id, messages, body }) => ({
+    body: { ...body, id, message: messages.at(-1) },
+  }),
+})
 
 function hasText(message: UIMessage) {
   return message.parts.some((part) => part.type === "text" && part.text)
@@ -44,6 +52,23 @@ function MessageText({ message }: { message: UIMessage }) {
   )
 }
 
+// Replies are markdown. Streamdown also copes with markdown cut off mid-stream.
+function AssistantText({
+  message,
+  isStreaming,
+}: {
+  message: UIMessage
+  isStreaming: boolean
+}) {
+  return message.parts.map((part, index) =>
+    part.type === "text" ? (
+      <Streamdown key={index} isAnimating={isStreaming}>
+        {part.text}
+      </Streamdown>
+    ) : null
+  )
+}
+
 function AssistantMessage({ children }: { children: React.ReactNode }) {
   return (
     <Message>
@@ -60,8 +85,12 @@ function AssistantMessage({ children }: { children: React.ReactNode }) {
 }
 
 export function ChatThread({
+  gameId,
+  initialMessages,
   availableModels,
 }: {
+  gameId: string
+  initialMessages: UIMessage[]
   availableModels: readonly ModelId[]
 }) {
   const [value, setValue] = useState("")
@@ -71,7 +100,11 @@ export function ChatThread({
       : (availableModels[0] ?? defaultModel)
   )
   const [timeoutError, setTimeoutError] = useState<string>()
-  const { messages, sendMessage, status, error, stop } = useChat()
+  const { messages, sendMessage, status, error, stop } = useChat({
+    id: gameId,
+    messages: initialMessages,
+    transport,
+  })
 
   // Busy until the assistant's reply has some text in it.
   const lastMessage = messages.at(-1)
@@ -90,48 +123,72 @@ export function ChatThread({
     return () => clearTimeout(timer)
   }, [isWaiting, stop])
 
+  // A reply shares one row with the "Thinking…" placeholder before it, keyed by
+  // the user message it answers. Swapping one row for another makes the
+  // scroller re-pin to an older user message, collapsing the space under the
+  // newest one, so the row must stay mounted when the first words arrive.
+  const rows: React.ReactNode[] = []
+  let lastUserId: string | undefined
+  for (const message of messages) {
+    if (message.role === "user") {
+      lastUserId = message.id
+      rows.push(
+        <MessageScrollerItem
+          key={message.id}
+          messageId={message.id}
+          scrollAnchor
+        >
+          <Message align="end">
+            <MessageContent>
+              <Bubble variant="secondary" align="end">
+                <BubbleContent>
+                  <MessageText message={message} />
+                </BubbleContent>
+              </Bubble>
+            </MessageContent>
+          </Message>
+        </MessageScrollerItem>
+      )
+    } else if (hasText(message)) {
+      rows.push(
+        <MessageScrollerItem
+          key={lastUserId ? `reply-${lastUserId}` : message.id}
+          messageId={message.id}
+        >
+          <AssistantMessage>
+            <AssistantText
+              message={message}
+              isStreaming={status === "streaming" && message === lastMessage}
+            />
+          </AssistantMessage>
+        </MessageScrollerItem>
+      )
+    }
+    // Replies with no text yet are shown as the thinking row below.
+  }
+  if (isWaiting) {
+    rows.push(
+      <MessageScrollerItem
+        key={lastUserId ? `reply-${lastUserId}` : "thinking"}
+        messageId="thinking"
+      >
+        <AssistantMessage>
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <Spinner />
+            Thinking…
+          </span>
+        </AssistantMessage>
+      </MessageScrollerItem>
+    )
+  }
+
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <div className="flex h-svh flex-col">
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto w-full max-w-2xl px-4 py-8">
-              {messages.map((message) =>
-                // Replies with no text yet are shown as the thinking row below.
-                message.role === "assistant" && !hasText(message) ? null : (
-                  <MessageScrollerItem
-                    key={message.id}
-                    messageId={message.id}
-                    scrollAnchor={message.role === "user"}
-                  >
-                    {message.role === "assistant" ? (
-                      <AssistantMessage>
-                        <MessageText message={message} />
-                      </AssistantMessage>
-                    ) : (
-                      <Message align="end">
-                        <MessageContent>
-                          <Bubble variant="secondary" align="end">
-                            <BubbleContent>
-                              <MessageText message={message} />
-                            </BubbleContent>
-                          </Bubble>
-                        </MessageContent>
-                      </Message>
-                    )}
-                  </MessageScrollerItem>
-                )
-              )}
-              {isWaiting && (
-                <MessageScrollerItem messageId="thinking">
-                  <AssistantMessage>
-                    <span className="flex items-center gap-2 text-muted-foreground">
-                      <Spinner />
-                      Thinking…
-                    </span>
-                  </AssistantMessage>
-                </MessageScrollerItem>
-              )}
+              {rows}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />

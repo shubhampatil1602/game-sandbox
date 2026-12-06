@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
-import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import type { UIMessage } from "ai"
 
 export const games = pgTable(
   "games",
@@ -8,6 +9,8 @@ export const games = pgTable(
     // Clerk organization id (`auth().orgId`), not a foreign key.
     orgId: text("org_id").notNull(),
     title: text("title").notNull(),
+    // The game's chat thread, stored whole as AI SDK UI messages.
+    messages: jsonb("messages").$type<UIMessage[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .default(sql`now()`),
