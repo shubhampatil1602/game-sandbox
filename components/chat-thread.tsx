@@ -5,11 +5,20 @@ import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat"
 import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react"
-import { APICallError, isToolUIPart, type UIMessage } from "ai"
+import {
+  APICallError,
+  getToolName,
+  isToolUIPart,
+  type DynamicToolUIPart,
+  type ToolUIPart,
+  type UIMessage,
+} from "ai"
+import { CheckIcon, XIcon } from "lucide-react"
 import { Streamdown } from "streamdown"
 
 import { ChatComposer } from "@/components/chat-composer"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker"
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message"
 import {
   MessageScroller,
@@ -31,6 +40,11 @@ const FIRST_OUTPUT_TIMEOUT_MS = 30_000
 
 function hasText(message: UIMessage) {
   return message.parts.some((part) => part.type === "text" && part.text)
+}
+
+// Text and tool calls are shown in the reply; reasoning alone is not.
+function hasVisibleContent(message: UIMessage) {
+  return hasText(message) || message.parts.some(isToolUIPart)
 }
 
 // Reasoning parts arrive while a reasoning model thinks, and tool parts while
@@ -59,20 +73,117 @@ function MessageText({ message }: { message: UIMessage }) {
   )
 }
 
-// Replies are markdown. Streamdown also copes with markdown cut off mid-stream.
-function AssistantText({
+type ToolPart = ToolUIPart | DynamicToolUIPart
+type ToolCallState = "active" | "done" | "failed"
+
+// Labels for the game's file tools (lib/games/tools.ts), by state.
+const TOOL_LABELS: Record<
+  string,
+  Record<ToolCallState, (path?: string) => string>
+> = {
+  list_files: {
+    active: () => "Listing files",
+    done: () => "Listed files",
+    failed: () => "Couldn't list files",
+  },
+  read_file: {
+    active: (path) => `Reading ${path ?? "a file"}`,
+    done: (path) => `Read ${path ?? "a file"}`,
+    failed: (path) => `Couldn't read ${path ?? "a file"}`,
+  },
+  write_file: {
+    active: (path) => `Writing ${path ?? "a file"}`,
+    done: (path) => `Wrote ${path ?? "a file"}`,
+    failed: (path) => `Couldn't write ${path ?? "a file"}`,
+  },
+  replace_text: {
+    active: (path) => `Editing ${path ?? "a file"}`,
+    done: (path) => `Edited ${path ?? "a file"}`,
+    failed: (path) => `Couldn't edit ${path ?? "a file"}`,
+  },
+}
+
+// A call left unfinished by a stopped or failed reply never completes, so it
+// only counts as active while its reply is still streaming.
+function toolCallState(part: ToolPart, isStreaming: boolean): ToolCallState {
+  switch (part.state) {
+    case "output-available":
+      return "done"
+    case "output-error":
+    case "output-denied":
+      return "failed"
+    default:
+      return isStreaming ? "active" : "failed"
+  }
+}
+
+function toolLabel(part: ToolPart, state: ToolCallState) {
+  const name = getToolName(part)
+  // Input is partial while it streams, so the path may not be there yet.
+  const input = part.input as { path?: unknown } | undefined
+  const path = typeof input?.path === "string" ? input.path : undefined
+  const label = TOOL_LABELS[name]?.[state](path)
+  if (label) return label
+  if (state === "active") return `Running ${name}`
+  return state === "done" ? `Ran ${name}` : `${name} failed`
+}
+
+function ToolCallMarker({
+  part,
+  isStreaming,
+}: {
+  part: ToolPart
+  isStreaming: boolean
+}) {
+  const state = toolCallState(part, isStreaming)
+  return (
+    <Marker data-state={state}>
+      <MarkerIcon>
+        {state === "active" ? (
+          <Spinner />
+        ) : state === "done" ? (
+          <CheckIcon />
+        ) : (
+          <XIcon className="text-destructive" />
+        )}
+      </MarkerIcon>
+      <MarkerContent>
+        {toolLabel(part, state)}
+        {part.state === "output-error" && part.errorText
+          ? `: ${part.errorText}`
+          : null}
+      </MarkerContent>
+    </Marker>
+  )
+}
+
+// Replies are markdown, with a marker for each tool call in the order the
+// model made them. Streamdown also copes with markdown cut off mid-stream.
+function AssistantParts({
   message,
   isStreaming,
 }: {
   message: UIMessage
   isStreaming: boolean
 }) {
-  return message.parts.map((part, index) =>
-    part.type === "text" ? (
-      <Streamdown key={index} isAnimating={isStreaming}>
-        {part.text}
-      </Streamdown>
-    ) : null
+  return (
+    <div className="flex flex-col gap-2">
+      {message.parts.map((part, index) =>
+        part.type === "text" ? (
+          part.text ? (
+            <Streamdown key={index} isAnimating={isStreaming}>
+              {part.text}
+            </Streamdown>
+          ) : null
+        ) : isToolUIPart(part) ? (
+          <ToolCallMarker
+            key={part.toolCallId}
+            part={part}
+            isStreaming={isStreaming}
+          />
+        ) : null
+      )}
+    </div>
   )
 }
 
@@ -145,11 +256,12 @@ export function ChatThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Busy until the assistant's reply has some text in it.
+  // Busy until the assistant's reply has text or a tool call in it.
   const lastMessage = messages.at(-1)
   const isBusy = status === "submitted" || status === "streaming"
   const isWaiting =
-    isBusy && !(lastMessage?.role === "assistant" && hasText(lastMessage))
+    isBusy &&
+    !(lastMessage?.role === "assistant" && hasVisibleContent(lastMessage))
 
   // useChat's stop() doesn't reach the agent after a resume, so stop the reply
   // there too. The agent keeps its run alive for the next message.
@@ -200,22 +312,22 @@ export function ChatThread({
           </Message>
         </MessageScrollerItem>
       )
-    } else if (hasText(message)) {
+    } else if (hasVisibleContent(message)) {
       rows.push(
         <MessageScrollerItem
           key={lastUserId ? `reply-${lastUserId}` : message.id}
           messageId={message.id}
         >
           <AssistantMessage>
-            <AssistantText
+            <AssistantParts
               message={message}
-              isStreaming={status === "streaming" && message === lastMessage}
+              isStreaming={isBusy && message === lastMessage}
             />
           </AssistantMessage>
         </MessageScrollerItem>
       )
     }
-    // Replies with no text yet are shown as the thinking row below.
+    // Replies with nothing to show yet are the thinking row below.
   }
   if (isWaiting) {
     rows.push(
