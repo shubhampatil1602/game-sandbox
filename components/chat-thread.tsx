@@ -248,12 +248,15 @@ export function ChatThread({
   initialSession,
   availableModels,
   initialModel,
+  onTurnFinish,
 }: {
   gameId: string
   initialMessages: UIMessage[]
   initialSession?: ChatSessionPersistedState
   availableModels: readonly ModelId[]
   initialModel?: ModelId
+  // Called when a reply ends, however it ends, so the preview can reload.
+  onTurnFinish?: () => void
 }) {
   const [value, setValue] = useState("")
   const [model, setModel] = useState<ModelId>(
@@ -280,6 +283,9 @@ export function ChatThread({
     transport,
     // Reconnect to a reply that was still streaming when the page loaded.
     resume: initialSession !== undefined,
+    // A stopped or failed reply may still have written files, so every end
+    // of a turn counts.
+    onFinish: () => onTurnFinish?.(),
   })
 
   // A new game opens with the user's prompt and no reply yet, so ask for one.

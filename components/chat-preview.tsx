@@ -9,8 +9,15 @@ type PreviewState =
   | { status: "ready"; url: string }
   | { status: "error"; message: string }
 
-// Shown only once the game has a sandbox: GameChat waits for it.
-export function ChatPreview({ gameId }: { gameId: string }) {
+// Shown only once the game has a sandbox: GameChat waits for it. `revision`
+// goes up after every chat turn.
+export function ChatPreview({
+  gameId,
+  revision,
+}: {
+  gameId: string
+  revision: number
+}) {
   const [state, setState] = useState<PreviewState>({ status: "loading" })
 
   useEffect(() => {
@@ -41,8 +48,11 @@ export function ChatPreview({ gameId }: { gameId: string }) {
   }, [gameId])
 
   if (state.status === "ready") {
+    // The preview URL stays the same across edits, so a new key is what
+    // remounts the iframe and loads the game's latest files.
     return (
       <iframe
+        key={revision}
         src={state.url}
         title="Game preview"
         className="size-full border-0 bg-background"

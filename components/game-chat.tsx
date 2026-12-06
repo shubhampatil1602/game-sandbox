@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import { ChatPreview } from "@/components/chat-preview"
 import { ChatThread } from "@/components/chat-thread"
@@ -50,25 +50,31 @@ function useHasSandbox(gameId: string, initialHasSandbox: boolean) {
   return hasSandbox
 }
 
-type GameChatProps = React.ComponentProps<typeof ChatThread> & {
+type GameChatProps = Omit<
+  React.ComponentProps<typeof ChatThread>,
+  "onTurnFinish"
+> & {
   hasSandbox: boolean
 }
 
 export function GameChat({ hasSandbox, ...props }: GameChatProps) {
   const showPreview = useHasSandbox(props.gameId, hasSandbox)
+  // Bumped after every turn so the preview reloads with the agent's changes.
+  const [revision, setRevision] = useState(0)
+  const reloadPreview = useCallback(() => setRevision((r) => r + 1), [])
 
   // One group either way: the preview panel is added beside the chat, so the
   // chat stays mounted and a reply that is streaming when it appears goes on.
   return (
     <ResizablePanelGroup orientation="horizontal" className="h-svh">
       <ResizablePanel id="chat" defaultSize="50" minSize="30">
-        <ChatThread {...props} />
+        <ChatThread {...props} onTurnFinish={reloadPreview} />
       </ResizablePanel>
       {showPreview && (
         <>
           <ResizableHandle id="preview-handle" withHandle />
           <ResizablePanel id="preview" defaultSize="50" minSize="30">
-            <ChatPreview gameId={props.gameId} />
+            <ChatPreview gameId={props.gameId} revision={revision} />
           </ResizablePanel>
         </>
       )}
