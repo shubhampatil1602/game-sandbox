@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server"
 import { notFound } from "next/navigation"
 
-import { ChatThread } from "@/components/chat-thread"
+import { GameChat } from "@/components/game-chat"
 import { mintChatAccessToken } from "@/lib/games/chat-actions"
 import { getGame } from "@/lib/games/queries"
 import { isModelId } from "@/lib/models"
@@ -26,7 +26,7 @@ export default async function Page(props: PageProps<"/games/[id]">) {
     : undefined
 
   return (
-    <ChatThread
+    <GameChat
       key={game.id}
       gameId={game.id}
       initialMessages={game.messages}
