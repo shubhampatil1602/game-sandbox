@@ -1,7 +1,7 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 
 import { db } from "@/db"
 import { games } from "@/db/schema"
@@ -18,3 +18,22 @@ export async function listGames() {
 }
 
 export type GameListItem = Awaited<ReturnType<typeof listGames>>[number]
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export async function getGame(id: string) {
+  const { orgId } = await auth()
+  // `games.id` is a uuid column; a malformed id would make Postgres throw.
+  if (!orgId || !UUID_RE.test(id)) return null
+
+  const [game] = await db
+    .select({ id: games.id, title: games.title })
+    .from(games)
+    .where(and(eq(games.id, id), eq(games.orgId, orgId)))
+    .limit(1)
+
+  return game ?? null
+}
+
+export type Game = NonNullable<Awaited<ReturnType<typeof getGame>>>
