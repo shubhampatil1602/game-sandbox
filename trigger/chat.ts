@@ -1,0 +1,103 @@
+import { chat, upsertIncomingMessage } from "@trigger.dev/sdk/ai"
+import { APICallError, createIdGenerator, RetryError } from "ai"
+import { eq } from "drizzle-orm"
+
+import { db } from "@/db/client"
+import { games } from "@/db/schema"
+import { defaultModel, isModelId, type ModelId } from "@/lib/models"
+import { getModel, isModelAvailable } from "@/lib/models.server"
+
+// Shown in the chat, so keep provider details out of it.
+function toErrorText(error: unknown) {
+  if (RetryError.isInstance(error)) error = error.lastError
+  if (APICallError.isInstance(error)) {
+    if (error.statusCode === 429) {
+      return "This model's quota is used up. Try another model."
+    }
+    if (error.statusCode === 503) {
+      return "This model is busy right now. Try another model."
+    }
+  }
+  return "Something went wrong. Please try again."
+}
+
+// The model picked in the composer, sent by the transport with every turn.
+function parseClientData(value: unknown): { model: ModelId } {
+  const model = (value as { model?: unknown } | undefined)?.model ?? defaultModel
+  if (typeof model !== "string" || !isModelId(model)) {
+    throw new Error(`Unknown model: ${String(model)}`)
+  }
+  return { model }
+}
+
+// Each game is one chat: the chat id is the game id. Only the two server
+// actions in lib/games/chat-actions.ts hand out access to a chat, and both
+// check the game belongs to the caller's org, so the id can be trusted here.
+export const gameChat = chat.agent({
+  id: "game-chat",
+  clientDataSchema: parseClientData,
+  uiMessageStreamOptions: {
+    onError: toErrorText,
+    // Server-side ids stay stable once the reply is stored.
+    generateMessageId: createIdGenerator({ prefix: "msg", size: 16 }),
+  },
+
+  // The game row is the source of truth for the thread: createGame stores the
+  // first prompt there before any chat exists. The client sends only its new
+  // message; a regenerate sends none and replies to the stored thread instead.
+  hydrateMessages: async ({ chatId, trigger, incomingMessages }) => {
+    const [game] = await db
+      .select({ messages: games.messages })
+      .from(games)
+      .where(eq(games.id, chatId))
+      .limit(1)
+    if (!game) throw new Error("Game not found")
+    const stored = game.messages
+
+    if (trigger === "regenerate-message") {
+      // Drop the reply being replaced, if any, and answer the user's message.
+      if (stored.at(-1)?.role === "assistant") stored.pop()
+      if (stored.at(-1)?.role !== "user") throw new Error("Nothing to reply to")
+      return stored
+    }
+
+    // Stored before the model runs, so the user's message is kept even if the
+    // reply fails or is stopped.
+    if (upsertIncomingMessage(stored, { trigger, incomingMessages })) {
+      await db
+        .update(games)
+        .set({ messages: stored })
+        .where(eq(games.id, chatId))
+    }
+    return stored
+  },
+
+  // Runs on success, error and stop. A reply with nothing in it is dropped
+  // rather than stored empty. One update writes the thread and the resume
+  // cursor together, so a reload can't see one without the other.
+  onTurnComplete: async ({ chatId, uiMessages, responseMessage, lastEventId }) => {
+    const messages =
+      responseMessage && responseMessage.parts.length === 0
+        ? uiMessages.filter((message) => message.id !== responseMessage.id)
+        : uiMessages
+    await db
+      .update(games)
+      .set({ messages, lastEventId })
+      .where(eq(games.id, chatId))
+  },
+
+  run: async ({ messages, clientData, signal, streamText }) => {
+    const model = clientData?.model ?? defaultModel
+    // Provider keys live in the Trigger.dev environment, not the Next server.
+    if (!isModelAvailable(model)) {
+      throw new Error(`No API key configured for ${model}`)
+    }
+
+    return streamText({
+      model: getModel(model),
+      messages,
+      // Stop calling the provider when the user stops the reply.
+      abortSignal: signal,
+    })
+  },
+})

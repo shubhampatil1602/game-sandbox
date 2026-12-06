@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
-import { APICallError, DefaultChatTransport, type UIMessage } from "ai"
+import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat"
+import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react"
+import { APICallError, type UIMessage } from "ai"
 import { Streamdown } from "streamdown"
 
 import { ChatComposer } from "@/components/chat-composer"
@@ -18,22 +20,13 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller"
 import { Spinner } from "@/components/ui/spinner"
+import { mintChatAccessToken, startChatSession } from "@/lib/games/chat-actions"
 import { defaultModel, type ModelId } from "@/lib/models"
+import type { gameChat } from "@/trigger/chat"
 
 // How long to wait for the first words of a reply before giving up.
 // Once text is streaming there is no limit, so long replies still finish.
 const FIRST_TEXT_TIMEOUT_MS = 30_000
-
-// The server keeps the thread, so send only the new message. A regenerate
-// replies to the thread as stored, so it sends no message.
-const transport = new DefaultChatTransport({
-  prepareSendMessagesRequest: ({ id, messages, body, trigger }) => ({
-    body:
-      trigger === "regenerate-message"
-        ? { ...body, id, trigger }
-        : { ...body, id, trigger, message: messages.at(-1) },
-  }),
-})
 
 function hasText(message: UIMessage) {
   return message.parts.some((part) => part.type === "text" && part.text)
@@ -91,11 +84,13 @@ function AssistantMessage({ children }: { children: React.ReactNode }) {
 export function ChatThread({
   gameId,
   initialMessages,
+  initialSession,
   availableModels,
   initialModel,
 }: {
   gameId: string
   initialMessages: UIMessage[]
+  initialSession?: ChatSessionPersistedState
   availableModels: readonly ModelId[]
   initialModel?: ModelId
 }) {
@@ -108,19 +103,33 @@ export function ChatThread({
         : (availableModels[0] ?? defaultModel)
   )
   const [timeoutError, setTimeoutError] = useState<string>()
+  // The agent keeps the thread, so the transport sends only the new message.
+  // The picked model goes with every turn as client data.
+  const transport = useTriggerChatTransport<typeof gameChat>({
+    task: "game-chat",
+    accessToken: ({ chatId }) => mintChatAccessToken(chatId),
+    startSession: ({ chatId, clientData }) =>
+      startChatSession({ chatId, clientData }),
+    clientData: { model },
+    sessions: initialSession ? { [gameId]: initialSession } : undefined,
+  })
   const { messages, sendMessage, regenerate, status, error, stop } = useChat({
     id: gameId,
     messages: initialMessages,
     transport,
+    // Reconnect to a reply that was still streaming when the page loaded.
+    resume: initialSession !== undefined,
   })
 
   // A new game opens with the user's prompt and no reply yet, so ask for one.
   // Deferred so Strict Mode's mount-unmount-mount in development sends it once:
   // the first mount's request would be cancelled by useChat stopping the chat
   // on unmount, so the cleanup cancels it before it starts.
+  // Once a session exists the first reply is already under way, and `resume`
+  // picks it up instead.
   useEffect(() => {
-    if (initialMessages.at(-1)?.role !== "user") return
-    const timer = setTimeout(() => regenerate({ body: { model } }))
+    if (initialMessages.at(-1)?.role !== "user" || initialSession) return
+    const timer = setTimeout(() => regenerate())
     return () => clearTimeout(timer)
     // Only on mount: later replies are sent from the composer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,12 +145,15 @@ export function ChatThread({
     if (!isWaiting) return
     const timer = setTimeout(() => {
       stop()
+      // useChat's stop() doesn't reach the agent after a resume, so stop the
+      // reply there too.
+      void transport.stopGeneration(gameId)
       setTimeoutError(
         `The model didn't respond in ${FIRST_TEXT_TIMEOUT_MS / 1000} seconds. It may be busy, so try another model.`
       )
     }, FIRST_TEXT_TIMEOUT_MS)
     return () => clearTimeout(timer)
-  }, [isWaiting, stop])
+  }, [isWaiting, stop, transport, gameId])
 
   // A reply shares one row with the "Thinking…" placeholder before it, keyed by
   // the user message it answers. Swapping one row for another makes the
@@ -219,7 +231,7 @@ export function ChatThread({
             onValueChange={setValue}
             onSubmit={(text) => {
               setTimeoutError(undefined)
-              sendMessage({ text }, { body: { model } })
+              sendMessage({ text })
               setValue("")
             }}
             disabled={isBusy}

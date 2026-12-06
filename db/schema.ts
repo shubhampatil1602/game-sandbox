@@ -1,5 +1,13 @@
 import { sql } from "drizzle-orm"
-import { index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import {
+  boolean,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core"
 import type { UIMessage } from "ai"
 
 export const games = pgTable(
@@ -11,6 +19,14 @@ export const games = pgTable(
     title: text("title").notNull(),
     // The game's chat thread, stored whole as AI SDK UI messages.
     messages: jsonb("messages").$type<UIMessage[]>().notNull().default([]),
+    // Set once the game's Trigger.dev chat session exists, so the page knows it
+    // can reconnect to the reply stream instead of starting a new one.
+    chatSessionStarted: boolean("chat_session_started")
+      .notNull()
+      .default(false),
+    // The chat stream's resume cursor, written with `messages` in one update so
+    // a reload never replays a reply that is already stored.
+    lastEventId: text("last_event_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .default(sql`now()`),

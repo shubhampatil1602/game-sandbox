@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server"
 import { notFound } from "next/navigation"
 
 import { ChatThread } from "@/components/chat-thread"
+import { mintChatAccessToken } from "@/lib/games/chat-actions"
 import { getGame } from "@/lib/games/queries"
 import { isModelId } from "@/lib/models"
 import { getAvailableModelIds } from "@/lib/models.server"
@@ -15,11 +16,21 @@ export default async function Page(props: PageProps<"/games/[id]">) {
   const game = await getGame(id)
   if (!game) notFound()
 
+  // Once the game's chat session exists, the transport reconnects to it from
+  // the stored cursor, picking up a reply that is still streaming.
+  const initialSession = game.chatSessionStarted
+    ? {
+        publicAccessToken: await mintChatAccessToken(game.id),
+        lastEventId: game.lastEventId ?? undefined,
+      }
+    : undefined
+
   return (
     <ChatThread
       key={game.id}
       gameId={game.id}
       initialMessages={game.messages}
+      initialSession={initialSession}
       availableModels={getAvailableModelIds()}
       initialModel={
         typeof model === "string" && isModelId(model) ? model : undefined
