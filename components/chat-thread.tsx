@@ -24,12 +24,18 @@ import { mintChatAccessToken, startChatSession } from "@/lib/games/chat-actions"
 import { defaultModel, type ModelId } from "@/lib/models"
 import type { gameChat } from "@/trigger/chat"
 
-// How long to wait for the first words of a reply before giving up.
-// Once text is streaming there is no limit, so long replies still finish.
-const FIRST_TEXT_TIMEOUT_MS = 30_000
+// How long to wait for any sign of a reply before giving up. Once text or
+// reasoning is streaming there is no limit, so long replies and reasoning
+// models that think for a while still finish.
+const FIRST_OUTPUT_TIMEOUT_MS = 30_000
 
 function hasText(message: UIMessage) {
   return message.parts.some((part) => part.type === "text" && part.text)
+}
+
+// Reasoning parts arrive while a reasoning model thinks, before any text.
+function hasOutput(message: UIMessage) {
+  return hasText(message) || message.parts.some((p) => p.type === "reasoning")
 }
 
 const GENERIC_ERROR = "Something went wrong. Please try again."
@@ -148,16 +154,21 @@ export function ChatThread({
     void transport.stopGeneration(gameId)
   }, [stop, transport, gameId])
 
+  // The timeout only covers silence: a model that is thinking is still working,
+  // even though the "Thinking…" row stays up until its first words.
+  const isSilent =
+    isBusy && !(lastMessage?.role === "assistant" && hasOutput(lastMessage))
+
   useEffect(() => {
-    if (!isWaiting) return
+    if (!isSilent) return
     const timer = setTimeout(() => {
       stopReply()
       setTimeoutError(
-        `The model didn't respond in ${FIRST_TEXT_TIMEOUT_MS / 1000} seconds. It may be busy, so try another model.`
+        `The model didn't respond in ${FIRST_OUTPUT_TIMEOUT_MS / 1000} seconds. It may be busy, so try another model.`
       )
-    }, FIRST_TEXT_TIMEOUT_MS)
+    }, FIRST_OUTPUT_TIMEOUT_MS)
     return () => clearTimeout(timer)
-  }, [isWaiting, stopReply])
+  }, [isSilent, stopReply])
 
   // A reply shares one row with the "Thinking…" placeholder before it, keyed by
   // the user message it answers. Swapping one row for another makes the

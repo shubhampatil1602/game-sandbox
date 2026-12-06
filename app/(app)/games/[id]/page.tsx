@@ -29,6 +29,7 @@ export default async function Page(props: PageProps<"/games/[id]">) {
     <GameChat
       key={game.id}
       gameId={game.id}
+      hasSandbox={game.sandboxId !== null}
       initialMessages={game.messages}
       initialSession={initialSession}
       availableModels={getAvailableModelIds()}

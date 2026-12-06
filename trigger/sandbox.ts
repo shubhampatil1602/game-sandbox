@@ -1,0 +1,22 @@
+import { task } from "@trigger.dev/sdk"
+import { eq } from "drizzle-orm"
+
+import { db } from "@/db/client"
+import { games } from "@/db/schema"
+import { createGameSandbox } from "@/lib/daytona/utils"
+
+// Runs apart from the chat so a slow sandbox start never delays a reply.
+// A retry, or a second trigger, finds the stored id and creates no second one.
+export const createGameSandboxTask = task({
+  id: "create-game-sandbox",
+  run: async ({ gameId }: { gameId: string }) => {
+    const [game] = await db
+      .select({ sandboxId: games.sandboxId })
+      .from(games)
+      .where(eq(games.id, gameId))
+      .limit(1)
+    if (!game || game.sandboxId) return
+
+    await createGameSandbox(gameId)
+  },
+})

@@ -34,6 +34,7 @@ export async function getGame(id: string) {
       messages: games.messages,
       chatSessionStarted: games.chatSessionStarted,
       lastEventId: games.lastEventId,
+      sandboxId: games.sandboxId,
     })
     .from(games)
     .where(and(eq(games.id, id), eq(games.orgId, orgId)))

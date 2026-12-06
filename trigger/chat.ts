@@ -1,12 +1,13 @@
+import { idempotencyKeys } from "@trigger.dev/sdk"
 import { chat, upsertIncomingMessage } from "@trigger.dev/sdk/ai"
 import { APICallError, createIdGenerator, RetryError } from "ai"
 import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
-import { createGameSandbox } from "@/lib/daytona/utils"
 import { defaultModel, isModelId, type ModelId } from "@/lib/models"
 import { getModel, isModelAvailable } from "@/lib/models.server"
+import { createGameSandboxTask } from "@/trigger/sandbox"
 
 // Shown in the chat, so keep provider details out of it.
 function toErrorText(error: unknown) {
@@ -24,7 +25,8 @@ function toErrorText(error: unknown) {
 
 // The model picked in the composer, sent by the transport with every turn.
 function parseClientData(value: unknown): { model: ModelId } {
-  const model = (value as { model?: unknown } | undefined)?.model ?? defaultModel
+  const model =
+    (value as { model?: unknown } | undefined)?.model ?? defaultModel
   if (typeof model !== "string" || !isModelId(model)) {
     throw new Error(`Unknown model: ${String(model)}`)
   }
@@ -44,8 +46,17 @@ export const gameChat = chat.agent({
   },
 
   // Fires once per chat, on its first message, so each game gets one sandbox.
+  // Only the trigger is awaited: the sandbox is created in its own run while
+  // the model replies. The global key keeps it to one run per game.
   onChatStart: async ({ chatId }) => {
-    await createGameSandbox(chatId)
+    await createGameSandboxTask.trigger(
+      { gameId: chatId },
+      {
+        idempotencyKey: await idempotencyKeys.create(`game-sandbox-${chatId}`, {
+          scope: "global",
+        }),
+      }
+    )
   },
 
   // The game row is the source of truth for the thread: createGame stores the
@@ -81,7 +92,12 @@ export const gameChat = chat.agent({
   // Runs on success, error and stop. A reply with nothing in it is dropped
   // rather than stored empty. One update writes the thread and the resume
   // cursor together, so a reload can't see one without the other.
-  onTurnComplete: async ({ chatId, uiMessages, responseMessage, lastEventId }) => {
+  onTurnComplete: async ({
+    chatId,
+    uiMessages,
+    responseMessage,
+    lastEventId,
+  }) => {
     const messages =
       responseMessage && responseMessage.parts.length === 0
         ? uiMessages.filter((message) => message.id !== responseMessage.id)
@@ -104,6 +120,10 @@ export const gameChat = chat.agent({
       messages,
       // Stop calling the provider when the user stops the reply.
       abortSignal: signal,
+      // OpenAI reasoning models think silently before any text; summaries
+      // stream that thinking as reasoning parts, so the client can see the
+      // model is working. Other providers ignore the `openai` options.
+      providerOptions: { openai: { reasoningSummary: "auto" } },
     })
   },
 })
