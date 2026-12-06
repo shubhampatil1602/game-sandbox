@@ -117,25 +117,31 @@ function toolCallState(part: ToolPart, isStreaming: boolean): ToolCallState {
   }
 }
 
-function toolLabel(part: ToolPart, state: ToolCallState) {
-  const name = getToolName(part)
+function toolPath(part: ToolPart) {
   // Input is partial while it streams, so the path may not be there yet.
   const input = part.input as { path?: unknown } | undefined
-  const path = typeof input?.path === "string" ? input.path : undefined
-  const label = TOOL_LABELS[name]?.[state](path)
+  return typeof input?.path === "string" ? input.path : undefined
+}
+
+function toolLabel(part: ToolPart, state: ToolCallState) {
+  const name = getToolName(part)
+  const label = TOOL_LABELS[name]?.[state](toolPath(part))
   if (label) return label
   if (state === "active") return `Running ${name}`
   return state === "done" ? `Ran ${name}` : `${name} failed`
 }
 
-function ToolCallMarker({
-  part,
-  isStreaming,
-}: {
-  part: ToolPart
-  isStreaming: boolean
-}) {
-  const state = toolCallState(part, isStreaming)
+// Back-to-back calls to the same tool on the same path, ending the same way,
+// share one marker with a count: a model often edits one file in several
+// small steps. Failed calls keep a marker each, so every error stays visible.
+type ToolCallGroup = {
+  parts: ToolPart[]
+  state: ToolCallState
+}
+
+function ToolCallMarker({ group }: { group: ToolCallGroup }) {
+  const { parts, state } = group
+  const last = parts.at(-1)!
   return (
     <Marker data-state={state}>
       <MarkerIcon>
@@ -148,17 +154,57 @@ function ToolCallMarker({
         )}
       </MarkerIcon>
       <MarkerContent>
-        {toolLabel(part, state)}
-        {part.state === "output-error" && part.errorText
-          ? `: ${part.errorText}`
+        {toolLabel(last, state)}
+        {parts.length > 1 ? (
+          <span className="tabular-nums opacity-70"> ×{parts.length}</span>
+        ) : null}
+        {last.state === "output-error" && last.errorText
+          ? `: ${last.errorText}`
           : null}
       </MarkerContent>
     </Marker>
   )
 }
 
-// Replies are markdown, with a marker for each tool call in the order the
-// model made them. Streamdown also copes with markdown cut off mid-stream.
+type ReplyItem =
+  | { kind: "text"; key: string; text: string }
+  | { kind: "tools"; key: string; group: ToolCallGroup }
+
+// Only text and tool calls are shown, so reasoning and step boundaries
+// between two calls don't keep them apart.
+function toReplyItems(message: UIMessage, isStreaming: boolean) {
+  const items: ReplyItem[] = []
+  message.parts.forEach((part, index) => {
+    if (part.type === "text") {
+      if (part.text)
+        items.push({ kind: "text", key: `text-${index}`, text: part.text })
+      return
+    }
+    if (!isToolUIPart(part)) return
+    const state = toolCallState(part, isStreaming)
+    const previous = items.at(-1)
+    if (
+      state !== "failed" &&
+      previous?.kind === "tools" &&
+      previous.group.state === state &&
+      getToolName(previous.group.parts[0]) === getToolName(part) &&
+      toolPath(previous.group.parts[0]) === toolPath(part)
+    ) {
+      previous.group.parts.push(part)
+      return
+    }
+    // Keyed by the first call, so a group keeps its row as it grows.
+    items.push({
+      kind: "tools",
+      key: part.toolCallId,
+      group: { parts: [part], state },
+    })
+  })
+  return items
+}
+
+// Replies are markdown, with tool call markers in the order the model made
+// them. Streamdown also copes with markdown cut off mid-stream.
 function AssistantParts({
   message,
   isStreaming,
@@ -168,20 +214,14 @@ function AssistantParts({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      {message.parts.map((part, index) =>
-        part.type === "text" ? (
-          part.text ? (
-            <Streamdown key={index} isAnimating={isStreaming}>
-              {part.text}
-            </Streamdown>
-          ) : null
-        ) : isToolUIPart(part) ? (
-          <ToolCallMarker
-            key={part.toolCallId}
-            part={part}
-            isStreaming={isStreaming}
-          />
-        ) : null
+      {toReplyItems(message, isStreaming).map((item) =>
+        item.kind === "text" ? (
+          <Streamdown key={item.key} isAnimating={isStreaming}>
+            {item.text}
+          </Streamdown>
+        ) : (
+          <ToolCallMarker key={item.key} group={item.group} />
+        )
       )}
     </div>
   )
