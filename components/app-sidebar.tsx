@@ -103,7 +103,11 @@ export function AppSidebar({ games }: { games: GameListItem[] }) {
       <SidebarFooter>
         <SidebarMenu className="space-y-3">
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Credits">
+            <SidebarMenuButton
+              render={<Link href="/billing" />}
+              tooltip="Credits"
+              isActive={pathname === "/billing"}
+            >
               <CoinsIcon />
               <span>Credits</span>
             </SidebarMenuButton>
