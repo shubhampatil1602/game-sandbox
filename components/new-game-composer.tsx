@@ -30,7 +30,7 @@ export function NewGameComposer({
         onValueChange={setValue}
         disabled={isPending}
         error={error}
-        model={model}
+        modelId={model}
         onModelChange={setModel}
         availableModels={availableModels}
         onSubmit={(prompt) => {

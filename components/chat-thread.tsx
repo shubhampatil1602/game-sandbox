@@ -611,8 +611,15 @@ export function ChatThread({
             onStop={stopReply}
             error={timeoutError ?? (error ? errorText(error) : undefined)}
             placeholder="Ask for a change..."
-            model={model}
-            onModelChange={setModel}
+            modelId={model}
+            onModelChange={(modelId) => {
+              setModel(modelId)
+              // The pick lives in the URL, as createGame set it, so a reload
+              // keeps it. No database: it's a per-tab preference.
+              const url = new URL(window.location.href)
+              url.searchParams.set("model", modelId)
+              window.history.replaceState(null, "", url)
+            }}
             availableModels={availableModels}
           />
         </div>

@@ -1,32 +1,16 @@
 "use client"
 
-import {
-  ArrowUpIcon,
-  ChevronDownIcon,
-  GripIcon,
-  SquareIcon,
-} from "lucide-react"
+import { ArrowUpIcon, SquareIcon } from "lucide-react"
 
+import { ModelPicker } from "@/components/model-picker"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
-import {
-  defaultGameModel,
-  gameModels,
-  isGameModelId,
-  type GameModelId,
-} from "@/lib/model-catalog"
+import type { GameModelId } from "@/lib/model-catalog"
 import { cn } from "@/lib/utils"
 
 type ChatComposerProps = {
@@ -40,9 +24,10 @@ type ChatComposerProps = {
   error?: string
   placeholder?: string
   textareaRef?: React.Ref<HTMLTextAreaElement>
-  model?: GameModelId
-  onModelChange?: (model: GameModelId) => void
-  availableModels?: readonly GameModelId[]
+  // Passed through to the model picker; the chat above owns the selection.
+  modelId: GameModelId
+  onModelChange: (modelId: GameModelId) => void
+  availableModels: readonly GameModelId[]
 }
 
 export function ChatComposer({
@@ -55,7 +40,7 @@ export function ChatComposer({
   error,
   placeholder = "Describe the game you want to build...",
   textareaRef,
-  model = defaultGameModel,
+  modelId,
   onModelChange,
   availableModels,
 }: ChatComposerProps) {
@@ -94,41 +79,11 @@ export function ChatComposer({
           }}
         />
         <InputGroupAddon align="block-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<InputGroupButton variant="ghost" />}>
-              <GripIcon />
-              {gameModels.find(({ id }) => id === model)?.name}
-              <ChevronDownIcon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-auto">
-              <DropdownMenuRadioGroup
-                value={model}
-                onValueChange={(value: string) => {
-                  if (isGameModelId(value)) onModelChange?.(value)
-                }}
-              >
-                {gameModels.map(({ id, name, tagline }) => {
-                  const unavailable =
-                    availableModels !== undefined &&
-                    !availableModels.includes(id)
-                  return (
-                    <DropdownMenuRadioItem
-                      key={id}
-                      value={id}
-                      disabled={unavailable}
-                    >
-                      <span className="flex flex-col">
-                        {name}
-                        <span className="text-xs text-muted-foreground">
-                          {unavailable ? "No API key" : tagline}
-                        </span>
-                      </span>
-                    </DropdownMenuRadioItem>
-                  )
-                })}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ModelPicker
+            modelId={modelId}
+            onModelChange={onModelChange}
+            availableModels={availableModels}
+          />
           {isGenerating && onStop ? (
             <InputGroupButton
               type="button"
