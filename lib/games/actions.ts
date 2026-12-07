@@ -7,13 +7,13 @@ import { redirect } from "next/navigation"
 
 import { db } from "@/db"
 import { games } from "@/db/schema"
-import { isModelId, type ModelId } from "@/lib/models"
-import { getModel, isModelAvailable } from "@/lib/models.server"
+import { isGameModelId, type GameModelId } from "@/lib/model-catalog"
+import { getModel, isModelAvailable } from "@/lib/models"
 
 const MAX_TITLE_LENGTH = 80
 
 // Fast and cheap (covered by Gemini's free tier): a title doesn't need more.
-const TITLE_MODEL: ModelId = "google/gemini-flash-lite-latest"
+const TITLE_MODEL: GameModelId = "google/gemini-flash-lite-latest"
 
 export type CreateGameState = { error?: string }
 
@@ -45,7 +45,7 @@ async function generateTitle(prompt: string) {
 
 export async function createGame(
   input: string,
-  model: ModelId
+  model: GameModelId
 ): Promise<CreateGameState> {
   const { orgId } = await auth.protect()
   if (!orgId) return { error: "Select an organization first." }
@@ -53,7 +53,7 @@ export async function createGame(
   const prompt = input.trim()
   if (!prompt) return { error: "Describe the game you want to build." }
 
-  if (!isModelId(model) || !isModelAvailable(model)) {
+  if (!isGameModelId(model) || !isModelAvailable(model)) {
     return { error: "Pick another model." }
   }
 

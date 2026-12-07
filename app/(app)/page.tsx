@@ -9,7 +9,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { NewGameComposer } from "@/components/new-game-composer"
-import { getAvailableModelIds } from "@/lib/models.server"
+import { getAvailableModelIds } from "@/lib/models"
 import { auth } from "@clerk/nextjs/server"
 
 export default async function Page() {

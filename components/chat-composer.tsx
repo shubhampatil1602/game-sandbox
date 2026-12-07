@@ -1,6 +1,11 @@
 "use client"
 
-import { ArrowUpIcon, ChevronDownIcon, GripIcon, SquareIcon } from "lucide-react"
+import {
+  ArrowUpIcon,
+  ChevronDownIcon,
+  GripIcon,
+  SquareIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -16,7 +21,12 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
-import { defaultModel, isModelId, models, type ModelId } from "@/lib/models"
+import {
+  defaultGameModel,
+  gameModels,
+  isGameModelId,
+  type GameModelId,
+} from "@/lib/model-catalog"
 import { cn } from "@/lib/utils"
 
 type ChatComposerProps = {
@@ -30,9 +40,9 @@ type ChatComposerProps = {
   error?: string
   placeholder?: string
   textareaRef?: React.Ref<HTMLTextAreaElement>
-  model?: ModelId
-  onModelChange?: (model: ModelId) => void
-  availableModels?: readonly ModelId[]
+  model?: GameModelId
+  onModelChange?: (model: GameModelId) => void
+  availableModels?: readonly GameModelId[]
 }
 
 export function ChatComposer({
@@ -45,7 +55,7 @@ export function ChatComposer({
   error,
   placeholder = "Describe the game you want to build...",
   textareaRef,
-  model = defaultModel,
+  model = defaultGameModel,
   onModelChange,
   availableModels,
 }: ChatComposerProps) {
@@ -87,17 +97,17 @@ export function ChatComposer({
           <DropdownMenu>
             <DropdownMenuTrigger render={<InputGroupButton variant="ghost" />}>
               <GripIcon />
-              {models.find(({ id }) => id === model)?.label}
+              {gameModels.find(({ id }) => id === model)?.name}
               <ChevronDownIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent className="w-auto">
               <DropdownMenuRadioGroup
                 value={model}
                 onValueChange={(value: string) => {
-                  if (isModelId(value)) onModelChange?.(value)
+                  if (isGameModelId(value)) onModelChange?.(value)
                 }}
               >
-                {models.map(({ id, label }) => {
+                {gameModels.map(({ id, name, tagline }) => {
                   const unavailable =
                     availableModels !== undefined &&
                     !availableModels.includes(id)
@@ -107,12 +117,12 @@ export function ChatComposer({
                       value={id}
                       disabled={unavailable}
                     >
-                      {label}
-                      {unavailable && (
-                        <span className="text-muted-foreground">
-                          No API key
+                      <span className="flex flex-col">
+                        {name}
+                        <span className="text-xs text-muted-foreground">
+                          {unavailable ? "No API key" : tagline}
                         </span>
-                      )}
+                      </span>
                     </DropdownMenuRadioItem>
                   )
                 })}

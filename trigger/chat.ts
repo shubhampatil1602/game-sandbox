@@ -1,14 +1,18 @@
 import { idempotencyKeys } from "@trigger.dev/sdk"
 import { chat, upsertIncomingMessage } from "@trigger.dev/sdk/ai"
-import { APICallError, createIdGenerator, isStepCount, RetryError } from "ai"
+import { APICallError, createIdGenerator, RetryError } from "ai"
 import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
+import { getAgentSettings } from "@/lib/games/agent"
 import { gameInstructions } from "@/lib/games/instructions"
 import { createGameTools, GameToolError } from "@/lib/games/tools"
-import { defaultModel, isModelId, type ModelId } from "@/lib/models"
-import { getModel, isModelAvailable } from "@/lib/models.server"
+import {
+  defaultGameModel,
+  isGameModelId,
+  type GameModelId,
+} from "@/lib/model-catalog"
 import { createGameSandboxTask } from "@/trigger/sandbox"
 
 // Shown in the chat, so keep provider details out of it.
@@ -28,10 +32,10 @@ function toErrorText(error: unknown) {
 }
 
 // The model picked in the composer, sent by the transport with every turn.
-function parseClientData(value: unknown): { model: ModelId } {
+function parseClientData(value: unknown): { model: GameModelId } {
   const model =
-    (value as { model?: unknown } | undefined)?.model ?? defaultModel
-  if (typeof model !== "string" || !isModelId(model)) {
+    (value as { model?: unknown } | undefined)?.model ?? defaultGameModel
+  if (typeof model !== "string" || !isGameModelId(model)) {
     throw new Error(`Unknown model: ${String(model)}`)
   }
   return { model }
@@ -117,26 +121,12 @@ export const gameChat = chat.agent({
       .where(eq(games.id, chatId))
   },
 
-  run: async ({ messages, clientData, tools, signal, streamText }) => {
-    const model = clientData?.model ?? defaultModel
-    // Provider keys live in the Trigger.dev environment, not the Next server.
-    if (!isModelAvailable(model)) {
-      throw new Error(`No API key configured for ${model}`)
-    }
-
-    return streamText({
-      model: getModel(model),
+  run: async ({ messages, clientData, tools, signal, streamText }) =>
+    streamText({
+      ...getAgentSettings(clientData?.model ?? defaultGameModel),
       messages,
       tools,
-      // Room to list, read and write several files in one turn; the default
-      // stops after the first tool call.
-      stopWhen: isStepCount(40),
       // Stop calling the provider when the user stops the reply.
       abortSignal: signal,
-      // OpenAI reasoning models think silently before any text; summaries
-      // stream that thinking as reasoning parts, so the client can see the
-      // model is working. Other providers ignore the `openai` options.
-      providerOptions: { openai: { reasoningSummary: "auto" } },
-    })
-  },
+    }),
 })

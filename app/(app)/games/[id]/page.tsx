@@ -4,8 +4,8 @@ import { notFound } from "next/navigation"
 import { GameChat } from "@/components/game-chat"
 import { mintChatAccessToken } from "@/lib/games/chat-actions"
 import { getGame } from "@/lib/games/queries"
-import { isModelId } from "@/lib/models"
-import { getAvailableModelIds } from "@/lib/models.server"
+import { isGameModelId } from "@/lib/model-catalog"
+import { getAvailableModelIds } from "@/lib/models"
 
 export default async function Page(props: PageProps<"/games/[id]">) {
   await auth.protect({ unauthenticatedUrl: "/sign-in" })
@@ -34,7 +34,7 @@ export default async function Page(props: PageProps<"/games/[id]">) {
       initialSession={initialSession}
       availableModels={getAvailableModelIds()}
       initialModel={
-        typeof model === "string" && isModelId(model) ? model : undefined
+        typeof model === "string" && isGameModelId(model) ? model : undefined
       }
     />
   )

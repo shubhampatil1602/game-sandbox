@@ -1,17 +1,34 @@
-export const models = [
-  { id: "google/gemini-flash-lite-latest", label: "Gemini Flash Lite" },
-  { id: "openai/gpt-5.4-mini", label: "GPT-5.4 mini" },
-  { id: "openai/gpt-6.2-sol", label: "GPT-6.2 Sol" },
-  { id: "anthropic/claude-haiku-5-5", label: "Claude Haiku 5.5" },
-  { id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5" },
-] as const
+// Server only: it reads provider keys from the environment. No "server-only"
+// import, though: the Trigger.dev worker imports this module (through
+// lib/games/agent.ts), and that package throws outside Next's server build.
+import { anthropic } from "@ai-sdk/anthropic"
+import { google } from "@ai-sdk/google"
+import { openai } from "@ai-sdk/openai"
 
-export type ModelId = (typeof models)[number]["id"]
+import { gameModels, type GameModelId } from "@/lib/model-catalog"
 
-// Flash Lite: covered by Gemini's free tier. Gemini Flash (often hangs under
-// high demand) and Gemini Pro (no free-tier quota) were removed.
-export const defaultModel: ModelId = "google/gemini-flash-lite-latest"
+const providers = {
+  google: { create: google, apiKey: "GOOGLE_GENERATIVE_AI_API_KEY" },
+  openai: { create: openai, apiKey: "OPENAI_API_KEY" },
+  anthropic: { create: anthropic, apiKey: "ANTHROPIC_API_KEY" },
+}
 
-export function isModelId(value: string): value is ModelId {
-  return models.some((model) => model.id === value)
+type Provider = keyof typeof providers
+
+export function parseModelId(id: GameModelId) {
+  const [provider, modelName] = id.split("/") as [Provider, string]
+  return { provider, modelName }
+}
+
+export function isModelAvailable(id: GameModelId) {
+  return Boolean(process.env[providers[parseModelId(id).provider].apiKey])
+}
+
+export function getAvailableModelIds() {
+  return gameModels.map((model) => model.id).filter(isModelAvailable)
+}
+
+export function getModel(id: GameModelId) {
+  const { provider, modelName } = parseModelId(id)
+  return providers[provider].create(modelName)
 }

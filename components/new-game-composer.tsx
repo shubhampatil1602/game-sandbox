@@ -5,20 +5,20 @@ import { useRef, useState, useTransition } from "react"
 import { ChatComposer, ChatSuggestion } from "@/components/chat-composer"
 import { createGame } from "@/lib/games/actions"
 import { suggestions } from "@/lib/games/suggestions"
-import { defaultModel, type ModelId } from "@/lib/models"
+import { defaultGameModel, type GameModelId } from "@/lib/model-catalog"
 
 export function NewGameComposer({
   availableModels,
 }: {
-  availableModels: readonly ModelId[]
+  availableModels: readonly GameModelId[]
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [value, setValue] = useState("")
   const [error, setError] = useState<string>()
-  const [model, setModel] = useState<ModelId>(
-    availableModels.includes(defaultModel)
-      ? defaultModel
-      : (availableModels[0] ?? defaultModel)
+  const [model, setModel] = useState<GameModelId>(
+    availableModels.includes(defaultGameModel)
+      ? defaultGameModel
+      : (availableModels[0] ?? defaultGameModel)
   )
   const [isPending, startTransition] = useTransition()
 

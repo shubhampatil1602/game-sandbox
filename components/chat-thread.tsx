@@ -43,7 +43,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { mintChatAccessToken, startChatSession } from "@/lib/games/chat-actions"
 import type { AskPlayerUITool } from "@/lib/games/tools"
-import { defaultModel, type ModelId } from "@/lib/models"
+import { defaultGameModel, type GameModelId } from "@/lib/model-catalog"
 import type { gameChat } from "@/trigger/chat"
 
 // How long to wait for any sign of a reply before giving up. Once text or
@@ -426,18 +426,18 @@ export function ChatThread({
   gameId: string
   initialMessages: UIMessage[]
   initialSession?: ChatSessionPersistedState
-  availableModels: readonly ModelId[]
-  initialModel?: ModelId
+  availableModels: readonly GameModelId[]
+  initialModel?: GameModelId
   // Called when a reply ends, however it ends, so the preview can reload.
   onTurnFinish?: () => void
 }) {
   const [value, setValue] = useState("")
-  const [model, setModel] = useState<ModelId>(
+  const [model, setModel] = useState<GameModelId>(
     initialModel && availableModels.includes(initialModel)
       ? initialModel
-      : availableModels.includes(defaultModel)
-        ? defaultModel
-        : (availableModels[0] ?? defaultModel)
+      : availableModels.includes(defaultGameModel)
+        ? defaultGameModel
+        : (availableModels[0] ?? defaultGameModel)
   )
   const [timeoutError, setTimeoutError] = useState<string>()
   // The agent keeps the thread, so the transport sends only the new message.
