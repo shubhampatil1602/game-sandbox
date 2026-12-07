@@ -1,8 +1,8 @@
-import "server-only"
-
+// No "server-only": the Trigger.dev worker imports this to charge each step,
+// and that package throws outside Next's server build.
 import { eq, sql } from "drizzle-orm"
 
-import { db } from "@/db"
+import { db } from "@/db/client"
 import { creditLedger } from "@/db/schema"
 import { NANOS_PER_DOLLAR } from "./format"
 
@@ -21,4 +21,20 @@ export async function getBalance(orgId: string) {
     .where(eq(creditLedger.orgId, orgId))
 
   return FREE_CREDIT + Number(row.total)
+}
+
+/**
+ * Charges an org for one model step: a negative row for `cost` billionths of
+ * a dollar. Keyed by the step's response id, so recording the same step again
+ * (a retried hook, a replayed run) charges nothing more.
+ */
+export async function chargeStep(
+  orgId: string,
+  responseId: string,
+  cost: number
+) {
+  await db
+    .insert(creditLedger)
+    .values({ orgId, entryKey: `step:${responseId}`, amount: -cost })
+    .onConflictDoNothing()
 }

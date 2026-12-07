@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { useBalance } from "@/components/balance-provider"
 import { ChatPreview } from "@/components/chat-preview"
 import { ChatThread } from "@/components/chat-thread"
 import {
@@ -52,7 +53,7 @@ function useHasSandbox(gameId: string, initialHasSandbox: boolean) {
 
 type GameChatProps = Omit<
   React.ComponentProps<typeof ChatThread>,
-  "onTurnFinish"
+  "onTurnFinish" | "onStepStart"
 > & {
   hasSandbox: boolean
 }
@@ -62,13 +63,24 @@ export function GameChat({ hasSandbox, ...props }: GameChatProps) {
   // Bumped after every turn so the preview reloads with the agent's changes.
   const [revision, setRevision] = useState(0)
   const reloadPreview = useCallback(() => setRevision((r) => r + 1), [])
+  // Each step of a reply is charged as it ends, so the sidebar balance drops
+  // as the game builds.
+  const { refreshBalance } = useBalance()
+  const finishTurn = useCallback(() => {
+    reloadPreview()
+    refreshBalance()
+  }, [reloadPreview, refreshBalance])
 
   // One group either way: the preview panel is added beside the chat, so the
   // chat stays mounted and a reply that is streaming when it appears goes on.
   return (
     <ResizablePanelGroup orientation="horizontal" className="h-svh">
       <ResizablePanel id="chat" defaultSize="50" minSize="30">
-        <ChatThread {...props} onTurnFinish={reloadPreview} />
+        <ChatThread
+          {...props}
+          onTurnFinish={finishTurn}
+          onStepStart={refreshBalance}
+        />
       </ResizablePanel>
       {showPreview && (
         <>

@@ -1,6 +1,7 @@
 import { PricingTable } from "@clerk/nextjs"
 import { auth } from "@clerk/nextjs/server"
 
+import { SyncBalance } from "@/components/balance-provider"
 import { formatDollars } from "@/lib/billing/format"
 import { FREE_CREDIT, getBalance } from "@/lib/billing/ledger"
 import { reconcileCredits } from "@/lib/billing/reconcile"
@@ -27,6 +28,8 @@ export default async function Page() {
           <p className="text-4xl font-semibold tracking-tight">
             {formatDollars(balance)}
           </p>
+          {/* Reconciling may have just granted credit the sidebar hasn't seen. */}
+          {orgId && <SyncBalance balance={balance} />}
           <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
             Credits cover the models that build and revise your games. A scene
             already in progress can finish below zero; the next build waits for

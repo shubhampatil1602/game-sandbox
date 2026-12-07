@@ -7,6 +7,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useState } from "react"
 
+import { useBalance } from "@/components/balance-provider"
 import { Empty, EmptyDescription } from "@/components/ui/empty"
 import {
   Popover,
@@ -31,15 +32,9 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 
-export function AppSidebar({
-  games,
-  balance,
-}: {
-  games: GameListItem[]
-  /** Credit balance in billionths of a dollar; null without an active org. */
-  balance: number | null
-}) {
+export function AppSidebar({ games }: { games: GameListItem[] }) {
   const pathname = usePathname()
+  const { balance } = useBalance()
   const [recentsOpen, setRecentsOpen] = useState(false)
 
   return (

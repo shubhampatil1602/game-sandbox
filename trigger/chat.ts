@@ -1,10 +1,12 @@
-import { idempotencyKeys } from "@trigger.dev/sdk"
+import { idempotencyKeys, logger } from "@trigger.dev/sdk"
 import { chat, upsertIncomingMessage } from "@trigger.dev/sdk/ai"
 import { APICallError, createIdGenerator, RetryError } from "ai"
 import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
+import { chargeStep } from "@/lib/billing/ledger"
+import { stepCost } from "@/lib/billing/pricing"
 import { getAgentSettings } from "@/lib/games/agent"
 import { gameInstructions } from "@/lib/games/instructions"
 import { createGameTools, GameToolError } from "@/lib/games/tools"
@@ -121,12 +123,42 @@ export const gameChat = chat.agent({
       .where(eq(games.id, chatId))
   },
 
-  run: async ({ messages, clientData, tools, signal, streamText }) =>
-    streamText({
-      ...getAgentSettings(clientData?.model ?? defaultGameModel),
+  run: async ({ chatId, messages, clientData, tools, signal, streamText }) => {
+    const model = clientData?.model ?? defaultGameModel
+    const [game] = await db
+      .select({ orgId: games.orgId })
+      .from(games)
+      .where(eq(games.id, chatId))
+      .limit(1)
+    if (!game) throw new Error("Game not found")
+
+    return streamText({
+      ...getAgentSettings(model),
       messages,
       tools,
       // Stop calling the provider when the user stops the reply.
       abortSignal: signal,
-    }),
+      // Charge the org for each model call as it ends. The SDK awaits this
+      // before the next step starts, so the balance is current between steps.
+      // A stopped or failed step never ends, so it isn't charged.
+      onStepEnd: async ({ usage, response }) => {
+        const cost = stepCost(model, usage)
+        if (cost === null) {
+          logger.warn("No price for model; step not charged", { model })
+          return
+        }
+        try {
+          await chargeStep(game.orgId, response.id, cost)
+        } catch (error) {
+          // The SDK swallows errors from this hook, so log them here.
+          logger.error("Failed to charge step", {
+            orgId: game.orgId,
+            responseId: response.id,
+            cost,
+            error,
+          })
+        }
+      },
+    })
+  },
 })

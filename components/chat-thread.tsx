@@ -422,6 +422,7 @@ export function ChatThread({
   availableModels,
   initialModel,
   onTurnFinish,
+  onStepStart,
 }: {
   gameId: string
   initialMessages: UIMessage[]
@@ -430,6 +431,9 @@ export function ChatThread({
   initialModel?: GameModelId
   // Called when a reply ends, however it ends, so the preview can reload.
   onTurnFinish?: () => void
+  // Called when the reply starts another model step. The agent charges each
+  // step before the next one starts, so the balance can be re-read here.
+  onStepStart?: () => void
 }) {
   const [value, setValue] = useState("")
   const [model, setModel] = useState<GameModelId>(
@@ -492,6 +496,16 @@ export function ChatThread({
   const isWaiting =
     isBusy &&
     !(lastMessage?.role === "assistant" && hasVisibleContent(lastMessage))
+
+  // Count the streaming reply's steps; each new one means the one before it
+  // has ended and been charged.
+  const stepCount =
+    status === "streaming" && lastMessage?.role === "assistant"
+      ? lastMessage.parts.filter((part) => part.type === "step-start").length
+      : 0
+  useEffect(() => {
+    if (stepCount > 1) onStepStart?.()
+  }, [stepCount, onStepStart])
 
   // useChat's stop() doesn't reach the agent after a resume, so stop the reply
   // there too. The agent keeps its run alive for the next message.
