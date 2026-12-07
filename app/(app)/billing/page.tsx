@@ -1,8 +1,19 @@
 import { PricingTable } from "@clerk/nextjs"
 import { auth } from "@clerk/nextjs/server"
 
+import { formatDollars } from "@/lib/billing/format"
+import { FREE_CREDIT, getBalance } from "@/lib/billing/ledger"
+import { reconcileCredits } from "@/lib/billing/reconcile"
+
 export default async function Page() {
-  await auth.protect({ unauthenticatedUrl: "/sign-in" })
+  const { orgId } = await auth.protect({ unauthenticatedUrl: "/sign-in" })
+
+  // Grant any months paid since the last visit before reading the balance.
+  let balance = FREE_CREDIT
+  if (orgId) {
+    await reconcileCredits(orgId)
+    balance = await getBalance(orgId)
+  }
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -13,8 +24,9 @@ export default async function Page() {
       <main className="mx-auto w-full max-w-3xl px-6 py-10">
         <section className="space-y-3">
           <p className="text-sm text-muted-foreground">Available credits</p>
-          {/* Placeholder until credit logic exists. */}
-          <p className="text-4xl font-semibold tracking-tight">$8.80</p>
+          <p className="text-4xl font-semibold tracking-tight">
+            {formatDollars(balance)}
+          </p>
           <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
             Credits cover the models that build and revise your games. A scene
             already in progress can finish below zero; the next build waits for

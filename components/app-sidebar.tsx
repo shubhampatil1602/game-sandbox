@@ -15,6 +15,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { formatDollars } from "@/lib/billing/format"
 import type { GameListItem } from "@/lib/games/queries"
 import {
   Sidebar,
@@ -30,7 +31,14 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 
-export function AppSidebar({ games }: { games: GameListItem[] }) {
+export function AppSidebar({
+  games,
+  balance,
+}: {
+  games: GameListItem[]
+  /** Credit balance in billionths of a dollar; null without an active org. */
+  balance: number | null
+}) {
   const pathname = usePathname()
   const [recentsOpen, setRecentsOpen] = useState(false)
 
@@ -111,7 +119,9 @@ export function AppSidebar({ games }: { games: GameListItem[] }) {
               <CoinsIcon />
               <span>Credits</span>
             </SidebarMenuButton>
-            <SidebarMenuBadge>$1.00</SidebarMenuBadge>
+            {balance !== null && (
+              <SidebarMenuBadge>{formatDollars(balance)}</SidebarMenuBadge>
+            )}
           </SidebarMenuItem>
           <SidebarMenuItem className="flex items-center justify-between gap-3 px-2">
             <OrganizationSwitcher
