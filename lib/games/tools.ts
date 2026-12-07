@@ -5,7 +5,7 @@ import {
   PayloadTooLargeError,
   type Sandbox,
 } from "@daytona/sdk/v2"
-import { tool } from "ai"
+import { tool, type InferUITool } from "ai"
 import { z } from "zod"
 
 import { GAME_DIR, getGameSandbox } from "@/lib/daytona/utils"
@@ -62,7 +62,55 @@ async function readGameFile(sandbox: Sandbox, file: string) {
   }
 }
 
-// File tools for one game, confined to GAME_DIR in its sandbox. Built per
+// The parts of a game worth asking the player about. The model names one
+// before it writes the question, so each question stays on a single area.
+const GAME_DIMENSIONS = [
+  "loop",
+  "goal",
+  "controls",
+  "world",
+  "look",
+  "feel",
+  "sound",
+  "difficulty",
+] as const
+
+// Human in the loop: no execute, so the turn ends on the call and the player
+// answers it in the chat, which sends the chosen option back as the output.
+const askPlayer = tool({
+  description:
+    "Ask the player one multiple-choice question about the game, when their answer would change what you build. Pick the area first, then write the question and 2-4 distinct options. The turn pauses until they answer.",
+  inputSchema: z.object({
+    dimension: z
+      .enum(GAME_DIMENSIONS)
+      .describe(
+        "The area the question is about: loop (what the player does over and over), goal (how they win or score), controls, world (setting and story), look (visual style), feel (pace, mood, game feel), sound, difficulty."
+      ),
+    question: z.string().describe("The question, in one short sentence."),
+    options: z
+      .array(
+        z.object({
+          id: z.string().describe("Short, unique id, e.g. 'endless'."),
+          label: z.string().describe("A few words the player picks."),
+          description: z
+            .string()
+            .describe("One sentence on what this choice means for the game."),
+        })
+      )
+      .min(2)
+      .max(4),
+  }),
+  outputSchema: z.object({
+    id: z.string().describe("The chosen option's id."),
+    label: z.string().describe("The chosen option's label."),
+  }),
+})
+
+// The input and output the chat renders for ask_player.
+export type AskPlayerUITool = InferUITool<typeof askPlayer>
+
+// The tools for one game: ask_player, plus file tools confined to GAME_DIR
+// in its sandbox. Built per
 // turn; the sandbox is looked up on the first call and reused for the rest of
 // the turn. A failed lookup isn't kept, so the next call tries again.
 export function createGameTools(gameId: string) {
@@ -79,6 +127,8 @@ export function createGameTools(gameId: string) {
   }
 
   return {
+    ask_player: askPlayer,
+
     list_files: tool({
       description:
         "List the files in the game directory, or in a folder inside it. Folders end in /.",

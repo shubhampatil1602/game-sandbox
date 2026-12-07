@@ -9,11 +9,12 @@ import {
   APICallError,
   getToolName,
   isToolUIPart,
+  lastAssistantMessageIsCompleteWithToolCalls,
   type DynamicToolUIPart,
   type ToolUIPart,
   type UIMessage,
 } from "ai"
-import { CheckIcon, XIcon } from "lucide-react"
+import { CheckIcon, MinusIcon, XIcon } from "lucide-react"
 import { Streamdown } from "streamdown"
 
 import { ChatComposer } from "@/components/chat-composer"
@@ -28,8 +29,20 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller"
+import {
+  Questionnaire,
+  QuestionnaireActions,
+  QuestionnaireChoice,
+  QuestionnaireChoiceDescription,
+  QuestionnaireChoices,
+  QuestionnaireError,
+  QuestionnaireItem,
+  QuestionnaireSubmit,
+  QuestionnaireTitle,
+} from "@/components/ui/questionnaire"
 import { Spinner } from "@/components/ui/spinner"
 import { mintChatAccessToken, startChatSession } from "@/lib/games/chat-actions"
+import type { AskPlayerUITool } from "@/lib/games/tools"
 import { defaultModel, type ModelId } from "@/lib/models"
 import type { gameChat } from "@/trigger/chat"
 
@@ -166,9 +179,143 @@ function ToolCallMarker({ group }: { group: ToolCallGroup }) {
   )
 }
 
+// ask_player (lib/games/tools.ts) has no execute: the player answers it here,
+// and the answer goes back to the agent as the call's output.
+type AskPlayerPart = ToolUIPart<{ ask_player: AskPlayerUITool }>
+type AskPlayerAnswer = AskPlayerUITool["output"]
+
+function isAskPlayerPart(part: ToolPart): part is AskPlayerPart {
+  return part.type === "tool-ask_player"
+}
+
+// The choice inputs submit under this name.
+const ANSWER_FIELD = "answer"
+
+function PlayerQuestionForm({
+  part,
+  disabled,
+  onAnswer,
+}: {
+  part: AskPlayerPart & { state: "input-available" }
+  disabled: boolean
+  onAnswer: (answer: AskPlayerAnswer) => void
+}) {
+  const { question, options } = part.input
+  return (
+    <Questionnaire
+      shortcuts="numbers"
+      className="rounded-xl border p-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const id = new FormData(event.currentTarget).get(ANSWER_FIELD)
+        const option = options.find((option) => option.id === id)
+        if (option) onAnswer({ id: option.id, label: option.label })
+      }}
+    >
+      <QuestionnaireItem name={ANSWER_FIELD} required disabled={disabled}>
+        <QuestionnaireTitle>{question}</QuestionnaireTitle>
+        <QuestionnaireChoices>
+          {options.map((option) => (
+            <QuestionnaireChoice key={option.id} value={option.id}>
+              <span className="font-medium">{option.label}</span>
+              <QuestionnaireChoiceDescription>
+                {option.description}
+              </QuestionnaireChoiceDescription>
+            </QuestionnaireChoice>
+          ))}
+        </QuestionnaireChoices>
+        <QuestionnaireError />
+      </QuestionnaireItem>
+      <QuestionnaireActions>
+        <QuestionnaireSubmit disabled={disabled}>Answer</QuestionnaireSubmit>
+      </QuestionnaireActions>
+    </Questionnaire>
+  )
+}
+
+// A question can be answered only while it ends the thread: once the player
+// sends a message instead, the agent drops the unanswered call.
+function PlayerQuestion({
+  part,
+  isStreaming,
+  disabled,
+  onAnswer,
+}: {
+  part: AskPlayerPart
+  isStreaming: boolean
+  disabled: boolean
+  onAnswer?: (answer: AskPlayerAnswer) => void
+}) {
+  // Input is partial while it streams, so the question may not be there yet.
+  const question = part.input?.question
+  switch (part.state) {
+    case "output-available":
+      return (
+        <Marker data-state="done">
+          <MarkerIcon>
+            <CheckIcon />
+          </MarkerIcon>
+          <MarkerContent>
+            {question}{" "}
+            <span className="font-medium text-foreground">
+              {part.output.label}
+            </span>
+          </MarkerContent>
+        </Marker>
+      )
+    case "input-available":
+      if (onAnswer) {
+        return (
+          <PlayerQuestionForm
+            part={part}
+            disabled={disabled}
+            onAnswer={onAnswer}
+          />
+        )
+      }
+      break
+    case "input-streaming":
+      if (isStreaming) {
+        return (
+          <Marker data-state="active">
+            <MarkerIcon>
+              <Spinner />
+            </MarkerIcon>
+            <MarkerContent>Writing a question</MarkerContent>
+          </Marker>
+        )
+      }
+      break
+    case "output-error":
+      return (
+        <Marker data-state="failed">
+          <MarkerIcon>
+            <XIcon className="text-destructive" />
+          </MarkerIcon>
+          <MarkerContent>
+            Couldn&apos;t ask a question
+            {part.errorText ? `: ${part.errorText}` : null}
+          </MarkerContent>
+        </Marker>
+      )
+  }
+  // Left unanswered: the player moved on, or the reply stopped mid-question.
+  return (
+    <Marker data-state="skipped">
+      <MarkerIcon>
+        <MinusIcon />
+      </MarkerIcon>
+      <MarkerContent>
+        {question ? `Not answered: ${question}` : "Question not asked"}
+      </MarkerContent>
+    </Marker>
+  )
+}
+
 type ReplyItem =
   | { kind: "text"; key: string; text: string }
   | { kind: "tools"; key: string; group: ToolCallGroup }
+  | { kind: "question"; key: string; part: AskPlayerPart }
 
 // Only text and tool calls are shown, so reasoning and step boundaries
 // between two calls don't keep them apart.
@@ -181,6 +328,11 @@ function toReplyItems(message: UIMessage, isStreaming: boolean) {
       return
     }
     if (!isToolUIPart(part)) return
+    // Questions stand alone, never grouped with tool calls.
+    if (isAskPlayerPart(part)) {
+      items.push({ kind: "question", key: part.toolCallId, part })
+      return
+    }
     const state = toolCallState(part, isStreaming)
     const previous = items.at(-1)
     if (
@@ -208,21 +360,42 @@ function toReplyItems(message: UIMessage, isStreaming: boolean) {
 function AssistantParts({
   message,
   isStreaming,
+  isBusy,
+  onAnswer,
 }: {
   message: UIMessage
   isStreaming: boolean
+  isBusy: boolean
+  // Given only for the newest reply, whose questions are still open.
+  onAnswer?: (toolCallId: string, answer: AskPlayerAnswer) => void
 }) {
   return (
     <div className="flex flex-col gap-2">
-      {toReplyItems(message, isStreaming).map((item) =>
-        item.kind === "text" ? (
-          <Streamdown key={item.key} isAnimating={isStreaming}>
-            {item.text}
-          </Streamdown>
-        ) : (
-          <ToolCallMarker key={item.key} group={item.group} />
-        )
-      )}
+      {toReplyItems(message, isStreaming).map((item) => {
+        switch (item.kind) {
+          case "text":
+            return (
+              <Streamdown key={item.key} isAnimating={isStreaming}>
+                {item.text}
+              </Streamdown>
+            )
+          case "tools":
+            return <ToolCallMarker key={item.key} group={item.group} />
+          case "question":
+            return (
+              <PlayerQuestion
+                key={item.key}
+                part={item.part}
+                isStreaming={isStreaming}
+                disabled={isBusy}
+                onAnswer={
+                  onAnswer &&
+                  ((answer) => onAnswer(item.part.toolCallId, answer))
+                }
+              />
+            )
+        }
+      })}
     </div>
   )
 }
@@ -277,12 +450,23 @@ export function ChatThread({
     clientData: { model },
     sessions: initialSession ? { [gameId]: initialSession } : undefined,
   })
-  const { messages, sendMessage, regenerate, status, error, stop } = useChat({
+  const {
+    messages,
+    sendMessage,
+    regenerate,
+    addToolOutput,
+    status,
+    error,
+    stop,
+  } = useChat({
     id: gameId,
     messages: initialMessages,
     transport,
     // Reconnect to a reply that was still streaming when the page loaded.
     resume: initialSession !== undefined,
+    // A reply that asked the player continues once every question has an
+    // answer.
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     // A stopped or failed reply may still have written files, so every end
     // of a turn counts.
     onFinish: () => onTurnFinish?.(),
@@ -315,6 +499,16 @@ export function ChatThread({
     stop()
     void transport.stopGeneration(gameId)
   }, [stop, transport, gameId])
+
+  // The answer becomes the ask_player call's output; sendAutomaticallyWhen
+  // then sends it, and the agent carries on with the same reply.
+  const answerQuestion = useCallback(
+    (toolCallId: string, answer: AskPlayerAnswer) => {
+      setTimeoutError(undefined)
+      void addToolOutput({ tool: "ask_player", toolCallId, output: answer })
+    },
+    [addToolOutput]
+  )
 
   // The timeout only covers silence: a model that is thinking is still working,
   // even though the "Thinking…" row stays up until its first words.
@@ -368,6 +562,8 @@ export function ChatThread({
             <AssistantParts
               message={message}
               isStreaming={isBusy && message === lastMessage}
+              isBusy={isBusy}
+              onAnswer={message === lastMessage ? answerQuestion : undefined}
             />
           </AssistantMessage>
         </MessageScrollerItem>
