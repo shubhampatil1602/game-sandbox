@@ -1,3 +1,6 @@
+import { readdir, readFile } from "node:fs/promises"
+import path from "node:path"
+
 import { NotFoundError, type Sandbox, type SandboxState } from "@daytona/sdk/v2"
 import { and, eq, isNull } from "drizzle-orm"
 
@@ -44,6 +47,36 @@ export async function startGameServer(gameId: string) {
   throw new Error("Game server did not become healthy")
 }
 
+// Files seeded into every new sandbox's GAME_DIR. Read from disk rather than
+// imported, so trigger.config.ts (additionalFiles) and next.config.ts
+// (outputFileTracingIncludes) ship the folder with deployed code. Both keep it
+// at the same path relative to the working directory.
+const RUNTIME_DIR = path.join(process.cwd(), "lib/games/runtime")
+
+// Copies every file under RUNTIME_DIR, subfolders included, to the same
+// relative path under GAME_DIR in one request.
+async function seedRuntimeFiles(sandbox: Sandbox) {
+  const entries = await readdir(RUNTIME_DIR, {
+    recursive: true,
+    withFileTypes: true,
+  })
+  const files: Record<string, Uint8Array> = {}
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    const localPath = path.join(entry.parentPath, entry.name)
+    const relativePath = path.relative(RUNTIME_DIR, localPath)
+    files[path.posix.join(GAME_DIR, ...relativePath.split(path.sep))] =
+      await readFile(localPath)
+  }
+  if (Object.keys(files).length === 0) {
+    throw new Error(`No runtime files found in ${RUNTIME_DIR}`)
+  }
+  const { errors } = await sandbox.fs.writeMany(files)
+  if (errors.length > 0) {
+    throw new Error(`Failed to seed runtime files: ${errors.join(", ")}`)
+  }
+}
+
 // States a sandbox can still reach "started" from. Anything else (deleted,
 // being deleted, failed) means the game needs a new one.
 const LIVE_STATES: SandboxState[] = [
@@ -69,7 +102,7 @@ async function findLiveSandbox(
 // Thrown when another caller attached a sandbox to the game first.
 class SandboxRaceLostError extends Error {}
 
-// Gives a game its own sandbox, seeded with a placeholder page, and stores the
+// Gives a game its own sandbox, seeded with lib/games/runtime, and stores the
 // sandbox id on the game. The id is only stored if the game still points at
 // `replacing` (null for a game with no sandbox yet), so two concurrent callers
 // can't both attach one. A sandbox that fails to start, seed or attach is
@@ -87,7 +120,7 @@ async function createGameSandbox(gameId: string, replacing: string | null) {
     if (sandbox.state !== "started") {
       await sandbox.wait({ until: "started", timeoutSeconds: 60 })
     }
-    await sandbox.fs.writeText(GAME_INDEX_PATH, "New game")
+    await seedRuntimeFiles(sandbox)
     const attached = await db
       .update(games)
       .set({ sandboxId: sandbox.id })
@@ -112,7 +145,7 @@ async function createGameSandbox(gameId: string, replacing: string | null) {
 // act on it. A sandbox that is missing, still being created by
 // createGameSandboxTask, or gone (ephemeral sandboxes are deleted when their
 // lifetime runs out) is replaced with a fresh one. A replacement starts from
-// the placeholder page: files of the lost sandbox are not recovered.
+// the runtime files: files of the lost sandbox are not recovered.
 export async function getGameSandbox(
   gameId: string
 ): Promise<{ sandbox: Sandbox }> {

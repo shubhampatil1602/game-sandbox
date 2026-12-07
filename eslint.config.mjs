@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Files seeded into each game sandbox, not app code.
+    "lib/games/runtime/**",
   ]),
 ]);
 

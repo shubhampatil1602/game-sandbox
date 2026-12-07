@@ -1,3 +1,4 @@
+import { additionalFiles } from "@trigger.dev/build/extensions/core";
 import { defineConfig } from "@trigger.dev/sdk";
 
 export default defineConfig({
@@ -19,4 +20,11 @@ export default defineConfig({
     },
   },
   dirs: ["trigger"],
+  build: {
+    extensions: [
+      // Read with fs when seeding a sandbox (lib/daytona/utils.ts), never
+      // imported, so the bundler would leave it out.
+      additionalFiles({ files: ["lib/games/runtime/**"] }),
+    ],
+  },
 });
