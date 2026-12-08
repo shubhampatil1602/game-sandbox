@@ -1,9 +1,10 @@
-import "server-only"
+// No "server-only": the Trigger.dev worker imports this to sync a renewed
+// month before blocking a build. That rules out `@clerk/nextjs/server` too, so
+// Clerk is called through `@clerk/backend` with the secret key.
+import { createClerkClient } from "@clerk/backend"
+import { isClerkAPIResponseError } from "@clerk/backend/errors"
 
-import { clerkClient } from "@clerk/nextjs/server"
-import { isClerkAPIResponseError } from "@clerk/nextjs/errors"
-
-import { db } from "@/db"
+import { db } from "@/db/client"
 import { creditLedger, type NewCreditLedgerEntry } from "@/db/schema"
 import { NANOS_PER_DOLLAR } from "./format"
 
@@ -36,19 +37,16 @@ export async function reconcileCredits(orgId: string) {
   await db.insert(creditLedger).values(rows).onConflictDoNothing()
 }
 
+const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY })
+
 type Subscription = Awaited<
-  ReturnType<
-    Awaited<
-      ReturnType<typeof clerkClient>
-    >["billing"]["getOrganizationBillingSubscription"]
-  >
+  ReturnType<typeof clerk.billing.getOrganizationBillingSubscription>
 >
 type SubscriptionItem = Subscription["subscriptionItems"][number]
 
 async function getSubscription(orgId: string) {
-  const client = await clerkClient()
   try {
-    return await client.billing.getOrganizationBillingSubscription(orgId)
+    return await clerk.billing.getOrganizationBillingSubscription(orgId)
   } catch (error) {
     // An org that has never had a subscription has nothing to grant.
     if (isClerkAPIResponseError(error) && error.status === 404) return null

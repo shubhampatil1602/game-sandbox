@@ -449,8 +449,13 @@ export function ChatThread({
   const transport = useTriggerChatTransport<typeof gameChat>({
     task: "game-chat",
     accessToken: ({ chatId }) => mintChatAccessToken(chatId),
-    startSession: ({ chatId, clientData }) =>
-      startChatSession({ chatId, clientData }),
+    // An org out of credits gets no session; throwing here puts the reason
+    // in the chat's error, like any failed reply.
+    startSession: async ({ chatId, clientData }) => {
+      const result = await startChatSession({ chatId, clientData })
+      if ("error" in result) throw new Error(result.error)
+      return result
+    },
     clientData: { model },
     sessions: initialSession ? { [gameId]: initialSession } : undefined,
   })

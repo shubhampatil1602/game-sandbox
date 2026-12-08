@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
+import { hasCredits, OutOfCreditsError } from "@/lib/billing/credits"
 import { chargeStep } from "@/lib/billing/ledger"
 import { stepCost } from "@/lib/billing/pricing"
 import { getAgentSettings } from "@/lib/games/agent"
@@ -20,7 +21,9 @@ import { createGameSandboxTask } from "@/trigger/sandbox"
 // Shown in the chat, so keep provider details out of it.
 function toErrorText(error: unknown) {
   // Written for the model and the user, with no internals in it.
-  if (error instanceof GameToolError) return error.message
+  if (error instanceof GameToolError || error instanceof OutOfCreditsError) {
+    return error.message
+  }
   if (RetryError.isInstance(error)) error = error.lastError
   if (APICallError.isInstance(error)) {
     if (error.statusCode === 429) {
@@ -131,6 +134,13 @@ export const gameChat = chat.agent({
       .where(eq(games.id, chatId))
       .limit(1)
     if (!game) throw new Error("Game not found")
+
+    // Every turn waits for credit, including the first after the session
+    // check. The worker has no auth(), so the org comes from the game row.
+    // Thrown here, the turn ends with this message in the chat and the
+    // agent waits for the next one. Nothing is checked between steps: a
+    // reply that has started finishes, even below zero.
+    if (!(await hasCredits(game.orgId))) throw new OutOfCreditsError()
 
     return streamText({
       ...getAgentSettings(model),
