@@ -1,6 +1,13 @@
 import { idempotencyKeys, logger } from "@trigger.dev/sdk"
 import { chat, upsertIncomingMessage } from "@trigger.dev/sdk/ai"
-import { APICallError, createIdGenerator, RetryError } from "ai"
+import {
+  APICallError,
+  createIdGenerator,
+  isToolUIPart,
+  RetryError,
+  type ToolUIPart,
+  type UIMessage,
+} from "ai"
 import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
@@ -34,6 +41,72 @@ function toErrorText(error: unknown) {
     }
   }
   return "Something went wrong. Please try again."
+}
+
+// Tool states only the client moves a call into: an answer to ask_player
+// (addToolOutput), or an approval.
+const CLIENT_RESOLVED_STATES = new Set([
+  "output-available",
+  "output-error",
+  "approval-responded",
+  "output-denied",
+])
+
+// An answer to a question comes in as the reply's assistant message, holding
+// only the answered calls. upsertIncomingMessage leaves it out on purpose: the
+// runtime merges it into the thread itself, but only in memory, and only
+// stores it when the reply ends. Merged here instead, so the answer is stored
+// as soon as it arrives. Only open calls already in the thread change, and
+// only in their state and result, as the runtime merges them. Returns whether
+// anything changed.
+function applyToolResolutions(stored: UIMessage[], incoming: UIMessage[]) {
+  let changed = false
+  for (const message of incoming) {
+    if (message.role !== "assistant") continue
+    for (const answer of message.parts) {
+      if (!isToolUIPart(answer) || !CLIENT_RESOLVED_STATES.has(answer.state)) {
+        continue
+      }
+      for (const storedMessage of stored) {
+        if (storedMessage.role !== "assistant") continue
+        const index = storedMessage.parts.findIndex(
+          (part) => isToolUIPart(part) && part.toolCallId === answer.toolCallId
+        )
+        if (index === -1) continue
+        const call = storedMessage.parts[index] as ToolUIPart
+        // A call that already has a result keeps it.
+        if (
+          call.state === "output-available" ||
+          call.state === "output-error" ||
+          call.state === "output-denied" ||
+          call.state === answer.state
+        ) {
+          break
+        }
+        const resolution = answer as Partial<ToolUIPart> & {
+          output?: unknown
+          errorText?: string
+          approval?: unknown
+        }
+        storedMessage.parts[index] = {
+          ...call,
+          state: answer.state,
+          ...(answer.state === "output-available"
+            ? { output: resolution.output }
+            : {}),
+          ...(answer.state === "output-error"
+            ? { errorText: resolution.errorText }
+            : {}),
+          ...(resolution.approval !== undefined
+            ? { approval: resolution.approval }
+            : {}),
+        } as ToolUIPart
+        changed = true
+        break
+      }
+    }
+  }
+  return changed
 }
 
 // The model picked in the composer, sent by the transport with every turn.
@@ -96,9 +169,12 @@ export const gameChat = chat.agent({
       return stored
     }
 
-    // Stored before the model runs, so the user's message is kept even if the
-    // reply fails or is stopped.
-    if (upsertIncomingMessage(stored, { trigger, incomingMessages })) {
+    // Stored before the model runs, so the user's message, or their answer to
+    // a question, is kept even if the reply fails or is stopped, and a reload
+    // while the reply streams shows it.
+    const added = upsertIncomingMessage(stored, { trigger, incomingMessages })
+    const answered = applyToolResolutions(stored, incomingMessages)
+    if (added || answered) {
       await db
         .update(games)
         .set({ messages: stored })
@@ -116,9 +192,14 @@ export const gameChat = chat.agent({
     responseMessage,
     lastEventId,
   }) => {
+    // A reply that continues after an answer shares its id with the message
+    // that asked, so only a message that is itself empty is dropped.
     const messages =
       responseMessage && responseMessage.parts.length === 0
-        ? uiMessages.filter((message) => message.id !== responseMessage.id)
+        ? uiMessages.filter(
+            (message) =>
+              message.id !== responseMessage.id || message.parts.length > 0
+          )
         : uiMessages
     await db
       .update(games)

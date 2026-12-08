@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import { useChat } from "@ai-sdk/react"
 import type { ChatSessionPersistedState } from "@trigger.dev/sdk/chat"
@@ -415,6 +415,48 @@ function AssistantMessage({ children }: { children: React.ReactNode }) {
   )
 }
 
+// What identifies a part across copies of a message: a tool call by its id, as
+// its state moves on; text by its words.
+function partKey(part: UIMessage["parts"][number]) {
+  if (isToolUIPart(part)) return `tool:${part.toolCallId}`
+  if (part.type === "text" || part.type === "reasoning") {
+    return `${part.type}:${part.text}`
+  }
+  return part.type
+}
+
+function startsWithParts(message: UIMessage, prefix: UIMessage) {
+  return (
+    message.parts.length >= prefix.parts.length &&
+    prefix.parts.every(
+      (part, index) => partKey(part) === partKey(message.parts[index])
+    )
+  )
+}
+
+// A reply that goes on after the player answers a question keeps the id of the
+// message that asked. When a reload resumes it, the AI SDK starts that message
+// over from what the stream sends, which is only the part after the answer, so
+// the question and everything before it would vanish. The stored message goes
+// back in front of what the stream adds.
+function useResumedReply(
+  messages: UIMessage[],
+  initialMessages: UIMessage[] | undefined
+) {
+  const [stored] = useState(() => {
+    const last = initialMessages?.at(-1)
+    return last?.role === "assistant" ? last : undefined
+  })
+  return useMemo(() => {
+    if (!stored) return messages
+    return messages.map((message) =>
+      message.id !== stored.id || startsWithParts(message, stored)
+        ? message
+        : { ...message, parts: [...stored.parts, ...message.parts] }
+    )
+  }, [messages, stored])
+}
+
 export function ChatThread({
   gameId,
   initialMessages,
@@ -460,7 +502,7 @@ export function ChatThread({
     sessions: initialSession ? { [gameId]: initialSession } : undefined,
   })
   const {
-    messages,
+    messages: chatMessages,
     sendMessage,
     regenerate,
     addToolOutput,
@@ -494,6 +536,11 @@ export function ChatThread({
     // Only on mount: later replies are sent from the composer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const messages = useResumedReply(
+    chatMessages,
+    initialSession ? initialMessages : undefined
+  )
 
   // Busy until the assistant's reply has text or a tool call in it.
   const lastMessage = messages.at(-1)
