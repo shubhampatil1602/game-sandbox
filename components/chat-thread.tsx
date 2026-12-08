@@ -608,7 +608,7 @@ export function ChatThread({
 
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
-      <div className="flex h-svh flex-col">
+      <div className="flex h-full flex-col">
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto w-full max-w-2xl px-4 py-8">

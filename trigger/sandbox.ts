@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm"
 
 import { db } from "@/db/client"
 import { games } from "@/db/schema"
-import { getGameSandbox } from "@/lib/daytona/utils"
+import { deleteGameSandboxes, getGameSandbox } from "@/lib/daytona/utils"
 
 // Runs apart from the chat so a slow sandbox start never delays a reply.
 // A retry, or a second trigger, finds the stored id and creates no second one;
@@ -19,5 +19,16 @@ export const createGameSandboxTask = task({
     if (!game || game.sandboxId) return
 
     await getGameSandbox(gameId)
+  },
+})
+
+// Runs after a game is deleted, with retries, so a failed Daytona call doesn't
+// leave its sandbox running. The row is already gone, so nothing can attach a
+// new sandbox: a createGameSandboxTask still in flight loses the attach race
+// and deletes its own.
+export const deleteGameSandboxesTask = task({
+  id: "delete-game-sandboxes",
+  run: async (payload: { gameId: string; sandboxId: string | null }) => {
+    await deleteGameSandboxes(payload.gameId, payload.sandboxId)
   },
 })

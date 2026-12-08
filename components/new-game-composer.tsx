@@ -22,6 +22,15 @@ export function NewGameComposer({
   )
   const [isPending, startTransition] = useTransition()
 
+  function submit(prompt: string) {
+    setError(undefined)
+    startTransition(async () => {
+      // On success the action redirects to the new game.
+      const result = await createGame(prompt, model)
+      setError(result.error)
+    })
+  }
+
   return (
     <>
       <ChatComposer
@@ -33,21 +42,16 @@ export function NewGameComposer({
         modelId={model}
         onModelChange={setModel}
         availableModels={availableModels}
-        onSubmit={(prompt) => {
-          startTransition(async () => {
-            // On success the action redirects to the new game.
-            const result = await createGame(prompt, model)
-            setError(result.error)
-          })
-        }}
+        onSubmit={submit}
       />
       <div className="flex flex-wrap justify-center gap-2">
-        {suggestions.map(({ label, icon: Icon }) => (
+        {suggestions.map(({ label, icon: Icon, prompt }) => (
           <ChatSuggestion
             key={label}
+            disabled={isPending}
             onClick={() => {
-              setValue(label)
-              textareaRef.current?.focus()
+              setValue(prompt)
+              submit(prompt)
             }}
           >
             <Icon data-icon="inline-start" />

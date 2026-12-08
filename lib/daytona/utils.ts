@@ -99,6 +99,31 @@ async function findLiveSandbox(
   }
 }
 
+// Every sandbox createGameSandbox makes for a game carries this name.
+function gameSandboxName(gameId: string) {
+  return `game-${gameId}`
+}
+
+async function deleteSandbox(sandbox: Sandbox | string) {
+  try {
+    await daytona.v2.delete(sandbox)
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error
+  }
+}
+
+// Deletes the game's stored sandbox and any other live one created for it,
+// such as one created but not yet attached when the game was deleted. Call it
+// only once the game row is gone, or a tool could attach a new one.
+export async function deleteGameSandboxes(
+  gameId: string,
+  sandboxId: string | null
+) {
+  if (sandboxId) await deleteSandbox(sandboxId)
+  const named = await daytona.v2.findByName(gameSandboxName(gameId))
+  await Promise.all(named.map(deleteSandbox))
+}
+
 // Thrown when another caller attached a sandbox to the game first.
 class SandboxRaceLostError extends Error {}
 
@@ -109,7 +134,7 @@ class SandboxRaceLostError extends Error {}
 // deleted so it doesn't linger unreferenced.
 async function createGameSandbox(gameId: string, replacing: string | null) {
   const sandbox = await daytona.v2.create({
-    name: `game-${gameId}`,
+    name: gameSandboxName(gameId),
     lifecyclePolicy: {
       timeoutSeconds: SANDBOX_LIFETIME_SECONDS,
       onTimeout: "delete",

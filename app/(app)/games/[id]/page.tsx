@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server"
 import { notFound } from "next/navigation"
 
 import { GameChat } from "@/components/game-chat"
+import { GameHeader } from "@/components/game-header"
 import { mintChatAccessToken } from "@/lib/games/chat-actions"
 import { getGame } from "@/lib/games/queries"
 import { isGameModelId } from "@/lib/model-catalog"
@@ -26,16 +27,22 @@ export default async function Page(props: PageProps<"/games/[id]">) {
     : undefined
 
   return (
-    <GameChat
-      key={game.id}
-      gameId={game.id}
-      hasSandbox={game.sandboxId !== null}
-      initialMessages={game.messages}
-      initialSession={initialSession}
-      availableModels={getAvailableModelIds()}
-      initialModel={
-        typeof model === "string" && isGameModelId(model) ? model : undefined
-      }
-    />
+    <div className="flex h-svh flex-col">
+      <GameHeader gameId={game.id} title={game.title} />
+
+      <div className="min-h-0 flex-1">
+        <GameChat
+          key={game.id}
+          gameId={game.id}
+          hasSandbox={game.sandboxId !== null}
+          initialMessages={game.messages}
+          initialSession={initialSession}
+          availableModels={getAvailableModelIds()}
+          initialModel={
+            typeof model === "string" && isGameModelId(model) ? model : undefined
+          }
+        />
+      </div>
+    </div>
   )
 }

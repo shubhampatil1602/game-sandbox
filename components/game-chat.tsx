@@ -74,7 +74,7 @@ export function GameChat({ hasSandbox, ...props }: GameChatProps) {
   // One group either way: the preview panel is added beside the chat, so the
   // chat stays mounted and a reply that is streaming when it appears goes on.
   return (
-    <ResizablePanelGroup orientation="horizontal" className="h-svh">
+    <ResizablePanelGroup orientation="horizontal" className="h-full">
       <ResizablePanel id="chat" defaultSize="50" minSize="30">
         <ChatThread
           {...props}

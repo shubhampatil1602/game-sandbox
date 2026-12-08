@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation"
 import { useState } from "react"
 
 import { useBalance } from "@/components/balance-provider"
+import { GameActionsMenu } from "@/components/game-actions-menu"
 import { Empty, EmptyDescription } from "@/components/ui/empty"
 import {
   Popover,
@@ -26,6 +27,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -98,7 +100,7 @@ export function AppSidebar({ games }: { games: GameListItem[] }) {
             </SidebarMenuItem>
           </SidebarMenu>
           <div className="group-data-[collapsible=icon]:hidden">
-            <GameList games={games} pathname={pathname} />
+            <GameList games={games} pathname={pathname} showActions />
           </div>
         </SidebarGroup>
       </SidebarContent>
@@ -142,10 +144,14 @@ function GameList({
   games,
   pathname,
   onNavigate,
+  showActions = false,
 }: {
   games: GameListItem[]
   pathname: string
   onNavigate?: () => void
+  // Off in the collapsed sidebar's popover: it closes when a dialog opens,
+  // and would take the dialog with it.
+  showActions?: boolean
 }) {
   if (games.length === 0) {
     return (
@@ -169,6 +175,19 @@ function GameList({
             >
               <span>{game.title}</span>
             </SidebarMenuButton>
+            {showActions && (
+              <GameActionsMenu
+                gameId={game.id}
+                title={game.title}
+                trigger={
+                  <SidebarMenuAction
+                    showOnHover
+                    aria-label={`Options for ${game.title}`}
+                    className="data-popup-open:opacity-100"
+                  />
+                }
+              />
+            )}
           </SidebarMenuItem>
         )
       })}
