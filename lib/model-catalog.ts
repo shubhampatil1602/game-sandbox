@@ -30,9 +30,9 @@ export const gameModels = [
 
 export type GameModelId = (typeof gameModels)[number]["id"]
 
-// Flash Lite: covered by Gemini's free tier. Gemini Flash (often hangs under
-// high demand) and Gemini Pro (no free-tier quota) were removed.
-export const defaultGameModel: GameModelId = "google/gemini-flash-lite-latest"
+// Gemini Flash (often hangs under high demand) and Gemini Pro (no free-tier
+// quota) were removed.
+export const defaultGameModel: GameModelId = "openai/gpt-5.4-mini"
 
 export function isGameModelId(value: string): value is GameModelId {
   return gameModels.some((model) => model.id === value)
