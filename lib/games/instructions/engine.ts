@@ -23,7 +23,7 @@ Keep this \`<head>\` in \`index.html\`: \`engine/errors.js\` shows runtime error
 </script>
 \`\`\`
 
-Then load the game with \`<script type="module" src="game.js"></script>\` at the end of \`<body>\`. \`style.css\` makes the canvas (class \`game-canvas\`) fill the page; the \`.welcome\` rules in it belong to the placeholder page and can go. For a large game split code into modules (\`js/player.js\`, \`js/level.js\`) that import from \`engine\`.
+\`index.html\` ends \`<body>\` with \`<script type="module" src="game.js"></script>\`: \`game.js\` is the game's entry point, so keep that tag and write the game there. \`style.css\` makes the canvas (class \`game-canvas\`) fill the page; the \`.welcome\` rules in it belong to the placeholder and can go. For a large game split code into modules (\`js/player.js\`, \`js/level.js\`) that import from \`engine\`, and import them from \`game.js\`.
 
 ## Skeleton
 

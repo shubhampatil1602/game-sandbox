@@ -223,10 +223,19 @@ export const gameChat = chat.agent({
     // reply that has started finishes, even below zero.
     if (!(await hasCredits(game.orgId))) throw new OutOfCreditsError()
 
+    // A new game's thread holds only the user's prompt. Its first step must
+    // ask the player a question: models otherwise skip straight to building,
+    // even when the prompt leaves areas open.
+    const isNewGame = !messages.some((message) => message.role === "assistant")
+
     return streamText({
       ...getAgentSettings(model),
       messages,
       tools,
+      prepareStep: ({ stepNumber }) =>
+        isNewGame && stepNumber === 0
+          ? { toolChoice: { type: "tool", toolName: "ask_player" } }
+          : {},
       // Stop calling the provider when the user stops the reply.
       abortSignal: signal,
       // Charge the org for each model call as it ends. The SDK awaits this
