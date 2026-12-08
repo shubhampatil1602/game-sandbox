@@ -1,0 +1,14 @@
+# Agent skills: .claude/skills/* are symlinks into .agents/skills, which breaks
+# the build's layer copy ("cannot replace directory ... with file").
+.claude
+.agents
+skills
+skills-lock.json
+
+.git
+node_modules
+.next
+.env*
+.trigger
+.neon
+.clerk
